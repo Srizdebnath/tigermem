@@ -683,12 +683,12 @@ export class GraphOps {
 		};
 		await this.store.createEdge(
 			ns,
+			normRel,
+			rid,
 			LABEL_ENTITY,
 			fromId,
-			normRel,
 			LABEL_ENTITY,
 			toId,
-			rid,
 			edgeDoc,
 			{ revision: nextRev, isCurrent: true },
 		);
@@ -823,12 +823,12 @@ export class GraphOps {
 		};
 		await this.store.createEdge(
 			ns,
+			relType,
+			relationId,
 			LABEL_ENTITY,
 			String(curr.from_entity),
-			relType,
 			LABEL_ENTITY,
 			String(curr.to_entity),
-			relationId,
 			newDoc,
 			{ revision: nextRev, isCurrent: true },
 		);
@@ -984,11 +984,11 @@ export class GraphOps {
 		await this.store.upsertNode(ns, LABEL_PREFERENCE, pid, doc);
 		await this.store.createEdge(
 			ns,
+			EDGE_PREFERENCE,
+			pid,
 			LABEL_ENTITY,
 			subjectEntity,
-			EDGE_PREFERENCE,
 			LABEL_PREFERENCE,
-			pid,
 			pid,
 			doc,
 			{ revision: nextRev, isCurrent: true },
@@ -1084,11 +1084,11 @@ export class GraphOps {
 		await this.store.upsertNode(ns, LABEL_PREFERENCE, preferenceId, updated);
 		await this.store.createEdge(
 			ns,
+			EDGE_PREFERENCE,
+			preferenceId,
 			LABEL_ENTITY,
 			String(curr.subject_entity),
-			EDGE_PREFERENCE,
 			LABEL_PREFERENCE,
-			preferenceId,
 			preferenceId,
 			updated,
 			{ revision: nextRev, isCurrent: true },
@@ -1178,20 +1178,23 @@ export class GraphOps {
 		await this.store.upsertNode(ns, LABEL_DECISION, did, doc);
 		if (actor) {
 			await this.store.createEdge(
-				ns, LABEL_DECISION, did, EDGE_DECIDED_BY, LABEL_ENTITY, actor,
-				`${did}:actor:${actor}`, { id: `${did}:actor:${actor}` },
+				ns, EDGE_DECIDED_BY, `${did}:actor:${actor}`,
+				LABEL_DECISION, did, LABEL_ENTITY, actor,
+				{ id: `${did}:actor:${actor}` },
 			);
 		}
 		if (opts.outcome_entity) {
 			await this.store.createEdge(
-				ns, LABEL_DECISION, did, EDGE_OUTCOME, LABEL_ENTITY, opts.outcome_entity,
-				`${did}:outcome:${opts.outcome_entity}`, { id: `${did}:outcome:${opts.outcome_entity}` },
+				ns, EDGE_OUTCOME, `${did}:outcome:${opts.outcome_entity}`,
+				LABEL_DECISION, did, LABEL_ENTITY, opts.outcome_entity,
+				{ id: `${did}:outcome:${opts.outcome_entity}` },
 			);
 		}
 		for (const alt of opts.alternative_entities ?? []) {
 			await this.store.createEdge(
-				ns, LABEL_DECISION, did, EDGE_ALTERNATIVE, LABEL_ENTITY, alt,
-				`${did}:alt:${alt}`, { id: `${did}:alt:${alt}` },
+				ns, EDGE_ALTERNATIVE, `${did}:alt:${alt}`,
+				LABEL_DECISION, did, LABEL_ENTITY, alt,
+				{ id: `${did}:alt:${alt}` },
 			);
 		}
 		return doc;
@@ -1330,8 +1333,9 @@ export class GraphOps {
 		};
 		await this.store.upsertNode(ns, LABEL_SOURCE_VERSION, svId, svDoc);
 		await this.store.createEdge(
-			ns, LABEL_SOURCE, sid, EDGE_HAS_VERSION, LABEL_SOURCE_VERSION, svId,
-			`${sid}:ver:${svId}`, { id: `${sid}:ver:${svId}`, known_at: ts },
+			ns, EDGE_HAS_VERSION, `${sid}:ver:${svId}`,
+			LABEL_SOURCE, sid, LABEL_SOURCE_VERSION, svId,
+			{ id: `${sid}:ver:${svId}`, known_at: ts },
 		);
 
 		const chunkDocs: Rec[] = [];
@@ -1351,8 +1355,9 @@ export class GraphOps {
 			};
 			await this.store.upsertNode(ns, LABEL_CHUNK, cid, cDoc);
 			await this.store.createEdge(
-				ns, LABEL_SOURCE_VERSION, svId, EDGE_HAS_CHUNK, LABEL_CHUNK, cid,
-				`${svId}:chunk_edge:${idx}`, { id: `${svId}:chunk_edge:${idx}`, index: idx },
+				ns, EDGE_HAS_CHUNK, `${svId}:chunk_edge:${idx}`,
+				LABEL_SOURCE_VERSION, svId, LABEL_CHUNK, cid,
+				{ id: `${svId}:chunk_edge:${idx}`, index: idx },
 			);
 			chunkDocs.push(cDoc);
 		}
@@ -1397,14 +1402,16 @@ export class GraphOps {
 		await this.store.upsertNode(ns, LABEL_EVIDENCE, evId, doc);
 		if (opts.chunk_id) {
 			await this.store.createEdge(
-				ns, LABEL_EVIDENCE, evId, EDGE_FROM_CHUNK, LABEL_CHUNK, opts.chunk_id,
-				`${evId}:from:${opts.chunk_id}`, { id: `${evId}:from:${opts.chunk_id}` },
+				ns, EDGE_FROM_CHUNK, `${evId}:from:${opts.chunk_id}`,
+				LABEL_EVIDENCE, evId, LABEL_CHUNK, opts.chunk_id,
+				{ id: `${evId}:from:${opts.chunk_id}` },
 			);
 		}
 		if (targetLabel === LABEL_ENTITY) {
 			await this.store.createEdge(
-				ns, LABEL_EVIDENCE, evId, EDGE_SUPPORTS, LABEL_ENTITY, targetId,
-				`${evId}:supports:${targetId}`, { id: `${evId}:supports:${targetId}` },
+				ns, EDGE_SUPPORTS, `${evId}:supports:${targetId}`,
+				LABEL_EVIDENCE, evId, LABEL_ENTITY, targetId,
+				{ id: `${evId}:supports:${targetId}` },
 			);
 		}
 		return doc;
@@ -1565,9 +1572,9 @@ export class GraphOps {
 			if (props.to_entity === oldEntityId) props.to_entity = newTo;
 			if (props.subject_entity === oldEntityId) props.subject_entity = newFrom;
 
-			await this.store.deleteEdges(ns, fromLabel, edgeType, toLabel, edgeId, [rev]);
+			await this.store.deleteEdges(ns, edgeId, [rev]);
 			await this.store.createEdge(
-				ns, fromLabel, newFrom, edgeType, toLabel, newTo, edgeId, props,
+				ns, edgeType, edgeId, fromLabel, newFrom, toLabel, newTo, props,
 				{ revision: rev, isCurrent },
 			);
 			rewrites.push({
@@ -1699,10 +1706,10 @@ export class GraphOps {
 			if (props.from_entity === rw.new_from) props.from_entity = rw.old_from;
 			if (props.to_entity === rw.new_to) props.to_entity = rw.old_to;
 			if (props.subject_entity === rw.new_from) props.subject_entity = rw.old_from;
-			await this.store.deleteEdges(ns, fromLabel, edgeType, toLabel, edgeId, [rev]);
+			await this.store.deleteEdges(ns, edgeId, [rev]);
 			await this.store.createEdge(
-				ns, fromLabel, String(rw.old_from), edgeType, toLabel, String(rw.old_to),
-				edgeId, props, { revision: rev, isCurrent: Boolean(rw.is_current ?? true) },
+				ns, edgeType, edgeId, fromLabel, String(rw.old_from), toLabel, String(rw.old_to),
+				props, { revision: rev, isCurrent: Boolean(rw.is_current ?? true) },
 			);
 			restoredEdges++;
 		}
@@ -1895,10 +1902,10 @@ export class GraphOps {
 				const eid = String(r.edge_id ?? r.id ?? "");
 				const rev = Number(r.revision ?? 1);
 				const props: Rec = { ...((r.props as Rec) ?? {}), type: normNew };
-				await this.store.deleteEdges(ns, LABEL_ENTITY, normOld, LABEL_ENTITY, eid, [rev]);
+				await this.store.deleteEdges(ns, eid, [rev]);
 				await this.store.createEdge(
-					ns, LABEL_ENTITY, String(r.from_id), normNew, LABEL_ENTITY, String(r.to_id),
-					eid, props, { revision: rev, isCurrent: Boolean(r.is_current ?? true) },
+					ns, normNew, eid, LABEL_ENTITY, String(r.from_id), LABEL_ENTITY, String(r.to_id),
+					props, { revision: rev, isCurrent: Boolean(r.is_current ?? true) },
 				);
 				renamed++;
 			}

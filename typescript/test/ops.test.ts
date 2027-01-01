@@ -64,12 +64,12 @@ class InMemoryGraphStore {
 	}
 	async createEdge(
 		ns: string,
+		edgeType: string,
+		edgeId: string,
 		fromLabel: string,
 		fromId: string,
-		edgeType: string,
 		toLabel: string,
 		toId: string,
-		edgeId: string,
 		props: Rec,
 		opts?: { revision?: number; isCurrent?: boolean },
 	): Promise<void> {

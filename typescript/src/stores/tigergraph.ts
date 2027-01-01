@@ -421,10 +421,32 @@ export class TigerGraphStore {
     const fromPk = nodePk(ns, fromLabel, fromId);
     const toPk = nodePk(ns, toLabel, toId);
     const attrs = edgeAttrs(ns, edgeType, edgeId, revision, isCurrent, fromLabel, toLabel, props);
+    const payloadEdges: Array<[string, string, Record<string, { value: unknown }>]> = [];
+    if (isCurrent) {
+      const prior = await this.listEdgeVersions(ns, edgeId);
+      for (const v of prior) {
+        if (v.is_current && v.revision !== revision) {
+          const oldFromPk = nodePk(ns, v.from_label, v.from_id);
+          const oldToPk = nodePk(ns, v.to_label, v.to_id);
+          const oldAttrs = edgeAttrs(
+            ns,
+            v.type,
+            v.id,
+            v.revision,
+            false,
+            v.from_label,
+            v.to_label,
+            v.properties,
+          );
+          payloadEdges.push([oldFromPk, oldToPk, oldAttrs]);
+        }
+      }
+    }
+    payloadEdges.push([fromPk, toPk, attrs]);
     if (this.txActive) {
-      this.txEdges.push([fromPk, toPk, attrs]);
+      this.txEdges.push(...payloadEdges);
     } else {
-      await this.flushPayload(new Map(), [[fromPk, toPk, attrs]]);
+      await this.flushPayload(new Map(), payloadEdges);
     }
     return {
       edge_key: attrs.edge_key.value,

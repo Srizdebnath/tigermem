@@ -492,10 +492,29 @@ class TigerGraphStore:
         from_pk = node_pk(ns, from_label, from_id)
         to_pk = node_pk(ns, to_label, to_id)
         attrs = _tg_edge_payload(ns, edge_type, edge_id, revision, is_current, from_label, to_label, props)
+        payload_edges: list[tuple[str, str, dict[str, Any]]] = []
+        if is_current:
+            prior = await self.list_edge_versions(ns, edge_id)
+            for v in prior:
+                if v.get("is_current") and int(v["revision"]) != int(revision):
+                    old_from_pk = node_pk(ns, str(v["from_label"]), str(v["from_id"]))
+                    old_to_pk = node_pk(ns, str(v["to_label"]), str(v["to_id"]))
+                    old_attrs = _tg_edge_payload(
+                        ns,
+                        str(v["type"]),
+                        str(v["id"]),
+                        int(v["revision"]),
+                        False,
+                        str(v["from_label"]),
+                        str(v["to_label"]),
+                        v.get("properties"),
+                    )
+                    payload_edges.append((old_from_pk, old_to_pk, old_attrs))
+        payload_edges.append((from_pk, to_pk, attrs))
         if self._tx_active:
-            self._tx_edges.append((from_pk, to_pk, attrs))
+            self._tx_edges.extend(payload_edges)
         else:
-            await asyncio.to_thread(self._flush_payload, {}, [(from_pk, to_pk, attrs)])
+            await asyncio.to_thread(self._flush_payload, {}, payload_edges)
         return {
             "edge_key": attrs["edge_key"]["value"],
             "ns": ns,

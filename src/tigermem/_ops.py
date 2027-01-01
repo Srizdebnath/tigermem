@@ -685,12 +685,12 @@ class GraphOps:
         }
         await self._store.create_edge(
             ns,
+            norm_rel,
+            rid,
             LABEL_ENTITY,
             from_id,
-            norm_rel,
             LABEL_ENTITY,
             to_id,
-            rid,
             edge_doc,
             revision=next_rev,
             is_current=True,
@@ -827,12 +827,12 @@ class GraphOps:
         }
         await self._store.create_edge(
             ns,
+            rel_type,
+            relation_id,
             LABEL_ENTITY,
             curr["from_entity"],
-            rel_type,
             LABEL_ENTITY,
             curr["to_entity"],
-            relation_id,
             new_doc,
             revision=next_rev,
             is_current=True,
@@ -1002,11 +1002,11 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_PREFERENCE, pid, doc)
         await self._store.create_edge(
             ns,
+            EDGE_PREFERENCE,
+            pid,
             LABEL_ENTITY,
             subject_entity,
-            EDGE_PREFERENCE,
             LABEL_PREFERENCE,
-            pid,
             pid,
             doc,
             revision=next_rev,
@@ -1108,11 +1108,11 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_PREFERENCE, preference_id, updated)
         await self._store.create_edge(
             ns,
+            EDGE_PREFERENCE,
+            preference_id,
             LABEL_ENTITY,
             str(curr["subject_entity"]),
-            EDGE_PREFERENCE,
             LABEL_PREFERENCE,
-            preference_id,
             preference_id,
             updated,
             revision=next_rev,
@@ -1194,18 +1194,21 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_DECISION, did, doc)
         if actor_entity:
             await self._store.create_edge(
-                ns, LABEL_DECISION, did, EDGE_DECIDED_BY, LABEL_ENTITY, actor_entity,
-                f"{did}:actor:{actor_entity}", {"id": f"{did}:actor:{actor_entity}"},
+                ns, EDGE_DECIDED_BY, f"{did}:actor:{actor_entity}",
+                LABEL_DECISION, did, LABEL_ENTITY, actor_entity,
+                {"id": f"{did}:actor:{actor_entity}"},
             )
         if outcome_entity:
             await self._store.create_edge(
-                ns, LABEL_DECISION, did, EDGE_OUTCOME, LABEL_ENTITY, outcome_entity,
-                f"{did}:outcome:{outcome_entity}", {"id": f"{did}:outcome:{outcome_entity}"},
+                ns, EDGE_OUTCOME, f"{did}:outcome:{outcome_entity}",
+                LABEL_DECISION, did, LABEL_ENTITY, outcome_entity,
+                {"id": f"{did}:outcome:{outcome_entity}"},
             )
         for alt in alternative_entities or ():
             await self._store.create_edge(
-                ns, LABEL_DECISION, did, EDGE_ALTERNATIVE, LABEL_ENTITY, alt,
-                f"{did}:alt:{alt}", {"id": f"{did}:alt:{alt}"},
+                ns, EDGE_ALTERNATIVE, f"{did}:alt:{alt}",
+                LABEL_DECISION, did, LABEL_ENTITY, alt,
+                {"id": f"{did}:alt:{alt}"},
             )
         return doc
 
@@ -1358,8 +1361,9 @@ class GraphOps:
         }
         await self._store.upsert_node(ns, LABEL_SOURCE_VERSION, sv_id, sv_doc)
         await self._store.create_edge(
-            ns, LABEL_SOURCE, sid, EDGE_HAS_VERSION, LABEL_SOURCE_VERSION, sv_id,
-            f"{sid}:ver:{sv_id}", {"id": f"{sid}:ver:{sv_id}", "known_at": ts},
+            ns, EDGE_HAS_VERSION, f"{sid}:ver:{sv_id}",
+            LABEL_SOURCE, sid, LABEL_SOURCE_VERSION, sv_id,
+            {"id": f"{sid}:ver:{sv_id}", "known_at": ts},
         )
 
         chunk_docs: list[dict[str, Any]] = []
@@ -1378,8 +1382,9 @@ class GraphOps:
             }
             await self._store.upsert_node(ns, LABEL_CHUNK, cid, c_doc)
             await self._store.create_edge(
-                ns, LABEL_SOURCE_VERSION, sv_id, EDGE_HAS_CHUNK, LABEL_CHUNK, cid,
-                f"{sv_id}:chunk_edge:{idx}", {"id": f"{sv_id}:chunk_edge:{idx}", "index": idx},
+                ns, EDGE_HAS_CHUNK, f"{sv_id}:chunk_edge:{idx}",
+                LABEL_SOURCE_VERSION, sv_id, LABEL_CHUNK, cid,
+                {"id": f"{sv_id}:chunk_edge:{idx}", "index": idx},
             )
             chunk_docs.append(c_doc)
 
@@ -1425,13 +1430,15 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_EVIDENCE, ev_id, doc)
         if chunk_id:
             await self._store.create_edge(
-                ns, LABEL_EVIDENCE, ev_id, EDGE_FROM_CHUNK, LABEL_CHUNK, chunk_id,
-                f"{ev_id}:from:{chunk_id}", {"id": f"{ev_id}:from:{chunk_id}"},
+                ns, EDGE_FROM_CHUNK, f"{ev_id}:from:{chunk_id}",
+                LABEL_EVIDENCE, ev_id, LABEL_CHUNK, chunk_id,
+                {"id": f"{ev_id}:from:{chunk_id}"},
             )
         if target_label == LABEL_ENTITY:
             await self._store.create_edge(
-                ns, LABEL_EVIDENCE, ev_id, EDGE_SUPPORTS, LABEL_ENTITY, target_id,
-                f"{ev_id}:supports:{target_id}", {"id": f"{ev_id}:supports:{target_id}"},
+                ns, EDGE_SUPPORTS, f"{ev_id}:supports:{target_id}",
+                LABEL_EVIDENCE, ev_id, LABEL_ENTITY, target_id,
+                {"id": f"{ev_id}:supports:{target_id}"},
             )
         return doc
 
@@ -1592,8 +1599,8 @@ class GraphOps:
 
             await self._store.delete_edges(ns, edge_id, revisions=[rev])
             await self._store.create_edge(
-                ns, from_label, new_from, edge_type, to_label, new_to,
-                edge_id, props, revision=rev, is_current=is_current,
+                ns, edge_type, edge_id, from_label, new_from, to_label, new_to,
+                props, revision=rev, is_current=is_current,
             )
             rewrites.append(
                 {
@@ -1743,12 +1750,12 @@ class GraphOps:
             await self._store.delete_edges(ns, edge_id, revisions=[rev])
             await self._store.create_edge(
                 ns,
+                edge_type,
+                edge_id,
                 from_label,
                 str(rw["old_from"]),
-                edge_type,
                 to_label,
                 str(rw["old_to"]),
-                edge_id,
                 props,
                 revision=rev,
                 is_current=bool(rw.get("is_current", True)),
@@ -1942,8 +1949,8 @@ class GraphOps:
                 props = {**(r.get("props") or {}), "type": norm_new}
                 await self._store.delete_edges(ns, eid, revisions=[rev])
                 await self._store.create_edge(
-                    ns, LABEL_ENTITY, from_id, norm_new, LABEL_ENTITY, to_id,
-                    eid, props, revision=rev, is_current=bool(r.get("is_current", True)),
+                    ns, norm_new, eid, LABEL_ENTITY, from_id, LABEL_ENTITY, to_id,
+                    props, revision=rev, is_current=bool(r.get("is_current", True)),
                 )
                 renamed += 1
         return {"kind": kind, "old_type": old_type, "new_type": new_type, "renamed": renamed}
