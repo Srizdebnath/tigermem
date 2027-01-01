@@ -3,13 +3,15 @@
  * Parity target: src/tigermem/retrieval.py
  */
 
+import { ValidationError } from "./errors.ts";
+
 export const DEFAULT_SKIP_HUBS = 50;
 export const DEFAULT_BM25_K1 = 1.5;
 export const DEFAULT_BM25_B = 0.75;
 export const DEFAULT_PPR_DAMPING = 0.85;
 export const DEFAULT_PPR_ITERATIONS = 20;
 
-export const VALID_SEEDS = ["bm25", "synonyms", "embeddings"] as const;
+export const VALID_SEEDS = ["bm25", "synonyms", "embeddings", "tigervector"] as const;
 export const VALID_TRAVERSALS = ["bfs", "dfs", "ppr"] as const;
 export const VALID_RERANKS = ["off", "lexical", "embeddings"] as const;
 export const VALID_VALID_MODES = ["overlaps", "starts"] as const;
@@ -88,7 +90,7 @@ export interface SchemaLike {
 }
 
 export interface GraphStoreLike {
-  matchNodes?(ns: string, label?: string | null): GraphNode[] | Promise<GraphNode[]>;
+  matchNodes?(ns: string, opts?: { label?: string | null } | string | null): GraphNode[] | Promise<GraphNode[]>;
   match_nodes?(ns: string, label?: string | null): GraphNode[] | Promise<GraphNode[]>;
   matchEdges?(
     ns: string,
@@ -98,6 +100,17 @@ export interface GraphStoreLike {
     ns: string,
     opts?: { current_only?: boolean },
   ): GraphEdge[] | Promise<GraphEdge[]>;
+  vectorSearch?(
+    ns: string,
+    queryVec: readonly number[],
+    opts?: {
+      topK?: number;
+      expandDepth?: number;
+      maxNeighbors?: number;
+      currentOnly?: boolean;
+      edgeTypes?: string[];
+    },
+  ): Array<{ node_id?: string; id?: string; score?: number }> | Promise<Array<{ node_id?: string; id?: string; score?: number }>>;
 }
 
 export interface ScoreParts {
@@ -902,6 +915,7 @@ function buildRetrieval(
   queryEmbedding: number[] | null,
   nodeEmbeddings: Map<string, number[]> | null,
   edgeEmbeddings: Map<string, number[]> | null,
+  seedScoresOverride: Map<string, number> | null = null,
 ): RetrievalResult {
   const seeds = opts.seeds ?? "synonyms";
   const traversal = opts.traversal ?? "bfs";
@@ -971,7 +985,19 @@ function buildRetrieval(
   const nodeDocsTokens = sortedNodeIds.map((nid) => tokenize(extractNodeText(nodeMap.get(nid)!)));
 
   const seedScoresAll = new Map<string, number>();
-  if (seeds === "embeddings" && queryEmbedding && nodeEmbeddings) {
+  if (seeds === "tigervector") {
+    if (!seedScoresOverride) {
+      throw new ValidationError(
+        "seeds='tigervector' requires a GraphStore implementing vectorSearch().",
+        { field: "seeds" },
+      );
+    }
+    for (const [nid, sc] of seedScoresOverride.entries()) {
+      if (nodeMap.has(nid) && sc > 0) {
+        seedScoresAll.set(nid, sc);
+      }
+    }
+  } else if (seeds === "embeddings" && queryEmbedding && nodeEmbeddings) {
     for (const nid of sortedNodeIds) {
       const vec = nodeEmbeddings.get(nid);
       if (vec) {
@@ -1224,6 +1250,12 @@ export function retrieveFromData(
   edges: GraphEdge[],
   opts: RetrieveOptions = {},
 ): RetrievalResult {
+  if (opts.seeds === "tigervector") {
+    throw new ValidationError(
+      "seeds='tigervector' requires a GraphStore implementing vectorSearch(); use retrieve().",
+      { field: "seeds" },
+    );
+  }
   const needsEmb = opts.seeds === "embeddings" || opts.rerank === "embeddings";
   if (needsEmb && !opts.embedder) {
     throw new Error(`embedder is required when seeds=${opts.seeds} or rerank=${opts.rerank}`);
@@ -1261,12 +1293,25 @@ export function retrieveFromData(
   return buildRetrieval(query, nodes, edges, opts, queryVec, nodeVecs, edgeVecs);
 }
 
+function flattenRecord<T extends Record<string, unknown>>(rec: T): T {
+  const out: Record<string, unknown> = { ...rec };
+  const props = out.properties;
+  if (props && typeof props === "object" && !Array.isArray(props)) {
+    for (const [k, v] of Object.entries(props as Record<string, unknown>)) {
+      if (!(k in out)) {
+        out[k] = v;
+      }
+    }
+  }
+  return out as T;
+}
+
 export async function loadGraphFromStore(
   store: GraphStoreLike,
   ns: string,
 ): Promise<{ nodes: GraphNode[]; edges: GraphEdge[] }> {
   const nodes = store.matchNodes
-    ? await store.matchNodes(ns, null)
+    ? await store.matchNodes(ns, {})
     : store.match_nodes
       ? await store.match_nodes(ns, null)
       : [];
@@ -1275,7 +1320,10 @@ export async function loadGraphFromStore(
     : store.match_edges
       ? await store.match_edges(ns, { current_only: false })
       : [];
-  return { nodes: [...nodes], edges: [...edges] };
+  return {
+    nodes: nodes.map((n) => flattenRecord(n as Record<string, unknown>) as GraphNode),
+    edges: edges.map((e) => flattenRecord(e as Record<string, unknown>) as GraphEdge),
+  };
 }
 
 export async function retrieve(
@@ -1285,14 +1333,42 @@ export async function retrieve(
   opts: RetrieveOptions = {},
 ): Promise<RetrievalResult> {
   const { nodes, edges } = await loadGraphFromStore(store, ns);
+  let seedScoresOverride: Map<string, number> | null = null;
+  let queryVec: number[] | null = null;
+  let nodeVecs: Map<string, number[]> | null = null;
+  let edgeVecs: Map<string, number[]> | null = null;
+
+  if (opts.seeds === "tigervector") {
+    if (typeof store.vectorSearch !== "function") {
+      throw new ValidationError("Store does not support TigerVector vectorSearch().", {
+        field: "seeds",
+      });
+    }
+    if (!opts.embedder) {
+      throw new ValidationError("embedder is required when seeds='tigervector'.", {
+        field: "embedder",
+      });
+    }
+    const qVectors = await opts.embedder.embed([query]);
+    queryVec = qVectors[0];
+    const tvRows = await store.vectorSearch(ns, queryVec, {
+      topK: opts.maxNodes ?? 100,
+      expandDepth: opts.depth ?? 2,
+      maxNeighbors: opts.maxNodes ?? 100,
+      currentOnly: !(opts.includeInvalidated ?? false),
+      edgeTypes: opts.relationTypes ? [...opts.relationTypes] : undefined,
+    });
+    seedScoresOverride = new Map();
+    for (const row of tvRows ?? []) {
+      const rnid = String(row.node_id ?? row.id ?? "");
+      if (rnid) seedScoresOverride.set(rnid, Number(row.score ?? 0));
+    }
+  }
+
   const needsEmb = opts.seeds === "embeddings" || opts.rerank === "embeddings";
   if (needsEmb && !opts.embedder) {
     throw new Error(`embedder is required when seeds=${opts.seeds} or rerank=${opts.rerank}`);
   }
-
-  let queryVec: number[] | null = null;
-  let nodeVecs: Map<string, number[]> | null = null;
-  let edgeVecs: Map<string, number[]> | null = null;
 
   if (needsEmb && opts.embedder) {
     const nodeMap = new Map<string, GraphNode>();
@@ -1316,7 +1392,7 @@ export async function retrieve(
     }
   }
 
-  return buildRetrieval(query, nodes, edges, opts, queryVec, nodeVecs, edgeVecs);
+  return buildRetrieval(query, nodes, edges, opts, queryVec, nodeVecs, edgeVecs, seedScoresOverride);
 }
 
 export function searchFromData(

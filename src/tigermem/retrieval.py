@@ -11,13 +11,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
+from .errors import ValidationError
+
 DEFAULT_SKIP_HUBS = 50
 DEFAULT_BM25_K1 = 1.5
 DEFAULT_BM25_B = 0.75
 DEFAULT_PPR_DAMPING = 0.85
 DEFAULT_PPR_ITERATIONS = 20
 
-VALID_SEEDS = ("bm25", "synonyms", "embeddings")
+VALID_SEEDS = ("bm25", "synonyms", "embeddings", "tigervector")
 VALID_TRAVERSALS = ("bfs", "dfs", "ppr")
 VALID_RERANKS = ("off", "lexical", "embeddings")
 VALID_VALID_MODES = ("overlaps", "starts")
@@ -838,6 +840,7 @@ def _build_retrieval_from_embeddings(
     query_embedding: Sequence[float] | None,
     node_embeddings: Mapping[str, Sequence[float]] | None,
     edge_embeddings: Mapping[str, Sequence[float]] | None,
+    seed_scores_override: Mapping[str, float] | None = None,
 ) -> RetrievalResult:
     if seeds not in VALID_SEEDS:
         raise ValueError(f"Invalid seeds tier {seeds!r}; expected one of {VALID_SEEDS}")
@@ -892,7 +895,16 @@ def _build_retrieval_from_embeddings(
     node_docs_tokens = [tokenize(_extract_node_text(node_map[nid])) for nid in sorted_node_ids]
 
     seed_scores_all: dict[str, float] = {}
-    if seeds == "embeddings" and query_embedding is not None and node_embeddings is not None:
+    if seeds == "tigervector":
+        if seed_scores_override is None:
+            raise ValidationError(
+                "seeds='tigervector' requires a GraphStore implementing vector_search().",
+                field="seeds",
+            )
+        for nid, sc in seed_scores_override.items():
+            if nid in node_map and sc > 0.0:
+                seed_scores_all[nid] = float(sc)
+    elif seeds == "embeddings" and query_embedding is not None and node_embeddings is not None:
         for nid in sorted_node_ids:
             vec = node_embeddings.get(nid)
             if vec is not None:
@@ -1211,6 +1223,11 @@ def retrieve_from_data(
     node_vecs: dict[str, list[float]] | None = None
     edge_vecs: dict[str, list[float]] | None = None
 
+    if seeds == "tigervector":
+        raise ValidationError(
+            "seeds='tigervector' requires a GraphStore implementing vector_search(); use async retrieve().",
+            field="seeds",
+        )
     if (seeds == "embeddings" or rerank == "embeddings") and embedder is None:
         raise ValueError(f"embedder is required when seeds={seeds!r} or rerank={rerank!r}")
 
@@ -1263,6 +1280,15 @@ def retrieve_from_data(
     )
 
 
+def _flatten_record(record: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(record)
+    props = out.get("properties")
+    if isinstance(props, Mapping):
+        for k, v in props.items():
+            out.setdefault(k, v)
+    return out
+
+
 async def _load_graph_from_store(store: Any, ns: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     nodes_res = store.match_nodes(ns, label=None)
     if inspect.isawaitable(nodes_res):
@@ -1270,7 +1296,7 @@ async def _load_graph_from_store(store: Any, ns: str) -> tuple[list[dict[str, An
     edges_res = store.match_edges(ns, current_only=False)
     if inspect.isawaitable(edges_res):
         edges_res = await edges_res
-    return [dict(n) for n in nodes_res], [dict(e) for e in edges_res]
+    return [_flatten_record(n) for n in nodes_res], [_flatten_record(e) for e in edges_res]
 
 
 async def retrieve(
@@ -1311,6 +1337,39 @@ async def retrieve(
     query_vec: list[float] | None = None
     node_vecs: dict[str, list[float]] | None = None
     edge_vecs: dict[str, list[float]] | None = None
+    seed_scores_override: dict[str, float] | None = None
+
+    if seeds == "tigervector":
+        vector_search_fn = getattr(store, "vector_search", None)
+        if not callable(vector_search_fn):
+            raise ValidationError(
+                f"Store {type(store).__name__} does not support TigerVector vector_search().",
+                field="seeds",
+            )
+        if embedder is None:
+            raise ValidationError(
+                "embedder is required when seeds='tigervector'.",
+                field="embedder",
+            )
+        q_vectors = await _call_embedder_async(embedder, [query])
+        query_vec = q_vectors[0]
+        tv_res = vector_search_fn(
+            ns,
+            query_vec,
+            top_k=max_nodes,
+            expand_depth=depth,
+            max_neighbors=max_nodes,
+            current_only=not include_invalidated,
+            edge_types=list(relation_types) if relation_types else None,
+        )
+        if inspect.isawaitable(tv_res):
+            tv_res = await tv_res
+        seed_scores_override = {}
+        for row in tv_res or []:
+            if isinstance(row, Mapping):
+                rnid = str(row.get("node_id") or row.get("id") or "")
+                if rnid:
+                    seed_scores_override[rnid] = float(row.get("score") or 0.0)
 
     if (seeds == "embeddings" or rerank == "embeddings") and embedder is None:
         raise ValueError(f"embedder is required when seeds={seeds!r} or rerank={rerank!r}")
@@ -1361,6 +1420,7 @@ async def retrieve(
         query_embedding=query_vec,
         node_embeddings=node_vecs,
         edge_embeddings=edge_vecs,
+        seed_scores_override=seed_scores_override,
     )
 
 
