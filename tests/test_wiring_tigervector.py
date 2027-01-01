@@ -19,7 +19,8 @@ from tigermem.retrieval import retrieve, retrieve_from_data
 from tigermem.stores._docrows import StoreError
 from tigermem.stores.sqlite import SQLiteStore
 from tigermem.stores.tigergraph import TigerGraphStore
-from tigermem.sync import content_hash as sync_content_hash, normalize_text
+from tigermem.sync import content_hash as sync_content_hash
+from tigermem.sync import normalize_text
 from tigermem.tiers import CEILINGS, LADDERS, PRESETS, clamp, require_tier
 
 
@@ -32,7 +33,7 @@ def _start_ephemeral_tg_server(handler_fn: Any) -> tuple[HTTPServer, str, list[d
     recorded: list[dict[str, Any]] = []
 
     class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
             body = json.loads(raw) if raw.strip() else {}
@@ -45,7 +46,7 @@ def _start_ephemeral_tg_server(handler_fn: Any) -> tuple[HTTPServer, str, list[d
             self.end_headers()
             self.wfile.write(out)
 
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             recorded.append({"method": "GET", "path": self.path, "body": None})
             status, payload = handler_fn("GET", self.path, None)
             out = json.dumps(payload).encode("utf-8")

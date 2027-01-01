@@ -11,8 +11,8 @@ import {
   extractNodeId,
   loadGraphFromStore,
   parseTimestampMs,
-} from "./retrieval.ts";
-import type { GraphEdge, GraphNode, GraphStoreLike, TimestampInput } from "./retrieval.ts";
+} from "./retrieval.js";
+import type { GraphEdge, GraphNode, GraphStoreLike, TimestampInput } from "./retrieval.js";
 
 function cmpStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

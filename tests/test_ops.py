@@ -98,9 +98,7 @@ class InMemoryGraphStore:
             }
         )
 
-    async def get_current_edge(
-        self, ns: str, edge_id: str, *extra: Any
-    ) -> dict[str, Any] | None:
+    async def get_current_edge(self, ns: str, edge_id: str, *extra: Any) -> dict[str, Any] | None:
         if extra:
             edge_id = extra[-1]
         for e in reversed(self._edges):
@@ -109,11 +107,7 @@ class InMemoryGraphStore:
         return None
 
     async def list_edge_versions(self, ns: str, edge_id: str) -> list[dict[str, Any]]:
-        rows = [
-            {**e, "props": dict(e["props"])}
-            for e in self._edges
-            if e["ns"] == ns and e["edge_id"] == edge_id
-        ]
+        rows = [{**e, "props": dict(e["props"])} for e in self._edges if e["ns"] == ns and e["edge_id"] == edge_id]
         rows.sort(key=lambda r: r["revision"])
         return rows
 
@@ -140,11 +134,7 @@ class InMemoryGraphStore:
         self._edges = [
             e
             for e in self._edges
-            if not (
-                e["ns"] == ns
-                and e["edge_id"] == edge_id
-                and (rev_set is None or e["revision"] in rev_set)
-            )
+            if not (e["ns"] == ns and e["edge_id"] == edge_id and (rev_set is None or e["revision"] in rev_set))
         ]
 
     async def match_edges(
@@ -183,9 +173,7 @@ class InMemoryGraphStore:
     async def count_edge_versions_in_ns(self, ns: str) -> int:
         return sum(1 for e in self._edges if e["ns"] == ns)
 
-    async def delete_edges_touching_by_type(
-        self, ns: str, label: str, node_id: str, edge_type: str
-    ) -> None:
+    async def delete_edges_touching_by_type(self, ns: str, label: str, node_id: str, edge_type: str) -> None:
         self._edges = [
             e
             for e in self._edges
@@ -225,18 +213,21 @@ class TestGraphOps(unittest.TestCase):
                 mode="strict",
             )
             r1 = await ops.upsert_entity(
-                "ns", "Human", "Alice Smith",
+                "ns",
+                "Human",
+                "Alice Smith",
                 aliases=["Al"],
                 external_ids={"github": "alice"},
                 properties={"role": "eng"},
                 schema=schema,
             )
             self.assertTrue(r1["created"])
-            eid = r1["entity"]["id"]
             self.assertEqual(r1["entity"]["type"], "Person")
 
             r2 = await ops.upsert_entity(
-                "ns", "Person", "Alice Smith",
+                "ns",
+                "Person",
+                "Alice Smith",
                 aliases=["A. Smith"],
                 external_ids={"github": "alice", "slack": "U1"},
                 properties={"team": "graph"},
@@ -249,7 +240,9 @@ class TestGraphOps(unittest.TestCase):
 
             with self.assertRaises(ConflictError) as ctx:
                 await ops.upsert_entity(
-                    "ns", "Person", "Alice Smith",
+                    "ns",
+                    "Person",
+                    "Alice Smith",
                     external_ids={"github": "different"},
                 )
             self.assertEqual(ctx.exception.code, "external_id_conflict")
@@ -263,7 +256,10 @@ class TestGraphOps(unittest.TestCase):
             acme = (await ops.upsert_entity("ns", "Company", "Acme"))["entity"]["id"]
 
             r1 = await ops.create_relation(
-                "ns", alice, "works_at", acme,
+                "ns",
+                alice,
+                "works_at",
+                acme,
                 properties={"title": "SWE"},
                 event_time="2024-01-01T00:00:00Z",
             )
@@ -273,7 +269,10 @@ class TestGraphOps(unittest.TestCase):
 
             # Idempotent re-write produces no new revision
             r1_dup = await ops.create_relation(
-                "ns", alice, "WORKS_AT", acme,
+                "ns",
+                alice,
+                "WORKS_AT",
+                acme,
                 properties={"title": "SWE"},
                 event_time="2024-01-01T00:00:00Z",
             )
@@ -291,9 +290,7 @@ class TestGraphOps(unittest.TestCase):
             self.assertTrue(versions[1]["is_current"])
 
             # Correct fixes current revision in place
-            corr = await ops.correct_relation(
-                "ns", rid, properties={"level": "L6"}, reason="typo", actor="admin"
-            )
+            corr = await ops.correct_relation("ns", rid, properties={"level": "L6"}, reason="typo", actor="admin")
             self.assertEqual(corr["revision"], 2)
             self.assertEqual(corr["properties"]["level"], "L6")
             self.assertEqual(len(corr["corrections"]), 1)
@@ -387,7 +384,9 @@ class TestGraphOps(unittest.TestCase):
     def test_merge_and_unmerge_roundtrip(self) -> None:
         async def run() -> None:
             ops = GraphOps(InMemoryGraphStore())  # type: ignore[arg-type]
-            survivor = (await ops.upsert_entity("ns", "Person", "Alice Smith", properties={"dept": "core"}))["entity"]["id"]
+            survivor = (await ops.upsert_entity("ns", "Person", "Alice Smith", properties={"dept": "core"}))["entity"][
+                "id"
+            ]
             absorbed = (await ops.upsert_entity("ns", "Person", "A. Smith", properties={"city": "NYC"}))["entity"]["id"]
             acme = (await ops.upsert_entity("ns", "Company", "Acme"))["entity"]["id"]
             rel = (await ops.create_relation("ns", absorbed, "WORKS_AT", acme))["relation"]

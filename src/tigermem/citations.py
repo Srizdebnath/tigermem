@@ -5,8 +5,9 @@ from __future__ import annotations
 import inspect
 import re
 from collections import deque
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from .retrieval import _build_adjacency, _extract_node_id, _extract_synonyms, tokenize
 
@@ -395,9 +396,7 @@ def check_citations(
                 continue
             ev_terms: set[str] = set()
             for ci in sent_cites:
-                ev_terms.update(
-                    t for t in tokenize(_evidence_text(evidence[ci - 1])) if t not in _STOPWORDS
-                )
+                ev_terms.update(t for t in tokenize(_evidence_text(evidence[ci - 1])) if t not in _STOPWORDS)
             if not (sent_terms & ev_terms):
                 issues.append(
                     CitationIssue(
@@ -410,8 +409,7 @@ def check_citations(
     unused_indices = [i for i in range(1, max_idx + 1) if i not in valid_indices]
     coverage = (len(valid_indices) / max_idx) if max_idx > 0 else 0.0
     valid = not any(
-        issue.code in ("citation_out_of_range", "missing_citations", "unsupported_citation")
-        for issue in issues
+        issue.code in ("citation_out_of_range", "missing_citations", "unsupported_citation") for issue in issues
     )
     return CitationReport(
         valid=valid,

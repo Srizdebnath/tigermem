@@ -1,4 +1,4 @@
-import type { CypherResult, Extraction, JsonValue, ParsedDocument } from "./models.ts";
+import type { CypherResult, Extraction, JsonValue, ParsedDocument } from "./models.js";
 
 export type EmbeddingVectors = number[][];
 export type RerankScores = number[];
@@ -60,73 +60,119 @@ export interface RunCypherOptions {
 }
 
 export interface GraphPrimitives {
-  run_cypher(
+  runCypher(
     query: string,
-    params?: Record<string, JsonValue> | null,
-    options?: RunCypherOptions,
-  ): Promise<CypherResult>;
-  get_node(ns: string, label: string, id: string): Promise<Record<string, unknown> | null>;
-  node_exists(ns: string, label: string, id: string): Promise<boolean>;
-  lock_node(ns: string, label: string, id: string): Promise<void>;
-  upsert_node(
+    params?: Record<string, unknown> | null,
+    options?: { timeoutMs?: number | null; maxRows?: number | null },
+  ): Promise<unknown[] | Record<string, unknown>>;
+  getNode(ns: string, label: string, id: string): Promise<Record<string, unknown> | null>;
+  nodeExists(ns: string, label: string, id: string): Promise<boolean>;
+  lockNode<T>(ns: string, label: string, id: string, fn: () => Promise<T>): Promise<T>;
+  upsertNode(
     ns: string,
     label: string,
     id: string,
-    props: Record<string, unknown>,
-    options?: { extra_label?: string | null },
-  ): Promise<void>;
-  upsert_nodes(
+    props?: Record<string, unknown> | null,
+    extraLabel?: string | null,
+  ): Promise<Record<string, unknown>>;
+  upsertNodes(
     ns: string,
-    label: string,
-    rows: Array<[string, Record<string, unknown>]>,
-    options?: { extra_label?: string | null },
-  ): Promise<void>;
-  remove_node_label(ns: string, label: string, id: string, dropLabel: string): Promise<void>;
-  match_nodes(ns: string, label: string, options?: MatchNodesOptions): Promise<Array<Record<string, unknown>>>;
-  count_nodes_in_ns(ns: string, label: string): Promise<number>;
-  count_edge_versions_in_ns(ns: string): Promise<Map<string, number>>;
-  count_nodes_by_ns(label: string): Promise<Record<string, number>>;
-  delete_node(ns: string, label: string, id: string): Promise<void>;
-  delete_nodes(ns: string, label: string, ids: string[]): Promise<void>;
-  delete_nodes_by(ns: string, label: string, options: { equals: Record<string, unknown> }): Promise<number>;
-  create_edge(
+    nodes: Array<{
+      label: string;
+      id: string;
+      props?: Record<string, unknown> | null;
+      extra_label?: string | null;
+    }>,
+  ): Promise<number>;
+  removeNodeLabel(ns: string, label: string, id: string, dropLabel: string): Promise<boolean>;
+  matchNodes(
     ns: string,
-    type: string,
+    options?: {
+      label?: string | undefined;
+      where?: Record<string, unknown> | undefined;
+      idGt?: string | undefined;
+      skip?: number | undefined;
+      limit?: number | undefined;
+    },
+  ): Promise<Array<Record<string, unknown>>>;
+  countNodesInNs(ns: string, label?: string): Promise<number>;
+  countEdgeVersionsInNs(ns: string): Promise<number>;
+  countNodesByNs(label?: string): Promise<Record<string, number>>;
+  deleteNode(ns: string, label: string, id: string): Promise<boolean>;
+  deleteNodes(ns: string, label: string, ids: string[]): Promise<number>;
+  deleteNodesBy(
+    ns: string,
+    options?: { label?: string | undefined; where?: Record<string, unknown> | undefined },
+  ): Promise<number>;
+  createEdge(
+    ns: string,
+    edgeType: string,
+    edgeId: string,
     fromLabel: string,
     fromId: string,
     toLabel: string,
     toId: string,
-    props: Record<string, unknown>,
-  ): Promise<boolean>;
-  create_edges(
+    props?: Record<string, unknown> | null,
+    options?: { revision?: number | undefined; isCurrent?: boolean | undefined },
+  ): Promise<Record<string, unknown>>;
+  createEdges(
     ns: string,
-    fromLabel: string,
-    toLabel: string,
-    rows: Array<[string, string, string, Record<string, unknown>]>,
-  ): Promise<void>;
-  get_current_edge(ns: string, id: string): Promise<Record<string, unknown> | null>;
-  list_edge_versions(ns: string, id: string): Promise<Array<Record<string, unknown>>>;
-  update_current_edge(ns: string, id: string, props: Record<string, unknown>): Promise<void>;
-  delete_edges(ns: string, id: string, revisions?: number[] | null): Promise<number>;
-  match_edges(ns: string, options: MatchEdgesOptions): Promise<Array<Record<string, unknown>>>;
-  count_edges_by_ns(
-    fromLabel: string,
-    toLabel: string,
-    options?: { current_only?: boolean },
-  ): Promise<Record<string, number>>;
-  child_nodes(
+    edges: Array<{
+      type: string;
+      id: string;
+      from_label: string;
+      from_id: string;
+      to_label: string;
+      to_id: string;
+      props?: Record<string, unknown> | null;
+      revision?: number;
+      is_current?: boolean;
+    }>,
+  ): Promise<number>;
+  getCurrentEdge(ns: string, id: string): Promise<Record<string, unknown> | null>;
+  listEdgeVersions(ns: string, id: string): Promise<Array<Record<string, unknown>>>;
+  updateCurrentEdge(
+    ns: string,
+    id: string,
+    props: Record<string, unknown>,
+    isCurrent?: boolean,
+  ): Promise<Record<string, unknown> | null>;
+  deleteEdges(ns: string, id: string, revisions?: number[]): Promise<number>;
+  matchEdges(
+    ns: string,
+    options?: {
+      fromLabel?: string | undefined;
+      toLabel?: string | undefined;
+      edgeType?: string | undefined;
+      fromId?: string | undefined;
+      toId?: string | undefined;
+      currentOnly?: boolean | undefined;
+      where?: Record<string, unknown> | undefined;
+      idGt?: string | undefined;
+      skip?: number | undefined;
+      limit?: number | undefined;
+    },
+  ): Promise<Array<Record<string, unknown>>>;
+  countEdgesByNs(currentOnly?: boolean): Promise<Record<string, number>>;
+  childNodes(
     ns: string,
     parentLabel: string,
     parentId: string,
     edgeType: string,
     childLabel: string,
   ): Promise<Array<Record<string, unknown>>>;
-  delete_edges_touching_by_type(ns: string, label: string, id: string, type: string): Promise<void>;
+  deleteEdgesTouchingByType(
+    ns: string,
+    nodeId: string,
+    edgeType: string,
+    label?: string,
+  ): Promise<number>;
 }
 
 export interface GraphStore extends GraphPrimitives {
   initialize(): Promise<void>;
-  transaction<T>(fn: (tx: GraphPrimitives) => Promise<T>): Promise<T>;
+  close?(): Promise<void>;
+  transaction<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 export const STORE_METHODS = [

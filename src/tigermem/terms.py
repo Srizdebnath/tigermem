@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Iterable, Literal
+from typing import Literal
 
 TermKind = Literal["entity_type", "relation_type", "entity"]
 MatchKind = Literal["canonical", "alias", "synonym"]

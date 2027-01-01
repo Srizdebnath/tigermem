@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ValidationError } from "../src/errors.ts";
+import { ValidationError } from "../src/errors.js";
 import {
   MAX_ID_BYTES,
   MAX_JSON_DEPTH,
@@ -38,7 +38,7 @@ import {
   textVersionId,
   tombstoneId,
   traceOfStep,
-} from "../src/ids.ts";
+} from "../src/ids.js";
 
 describe("ids", () => {
   it("normalizes unicode and source text", () => {

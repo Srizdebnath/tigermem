@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from .retrieval import (
     _edge_from,
@@ -76,9 +77,7 @@ def _in_window(ts_ms: int | None, since_ms: int, until_ms: int | None) -> bool:
         return False
     if ts_ms < since_ms:
         return False
-    if until_ms is not None and ts_ms > until_ms:
-        return False
-    return True
+    return until_ms is None or ts_ms <= until_ms
 
 
 def _node_created_ms(node: Mapping[str, Any]) -> tuple[str | None, int | None]:
@@ -206,30 +205,23 @@ def graph_diff_from_data(
                     )
                 )
 
-        if edge.get("is_current", True) is False or r_ms is not None:
-            if _in_window(r_ms, since_ms, until_ms):
-                retired_edges.append(dict(edge))
-                if timeline and r_ms is not None:
-                    events.append(
-                        DiffEvent(
-                            timestamp=r_raw,
-                            timestamp_ms=r_ms,
-                            action="retired",
-                            kind="relation",
-                            id=f"{eid}#{rev}",
-                            summary=f"retired relation {u} {rel_type} {v} (rev {rev})",
-                            record=dict(edge),
-                        )
+        if (edge.get("is_current", True) is False or r_ms is not None) and _in_window(r_ms, since_ms, until_ms):
+            retired_edges.append(dict(edge))
+            if timeline and r_ms is not None:
+                events.append(
+                    DiffEvent(
+                        timestamp=r_raw,
+                        timestamp_ms=r_ms,
+                        action="retired",
+                        kind="relation",
+                        id=f"{eid}#{rev}",
+                        summary=f"retired relation {u} {rel_type} {v} (rev {rev})",
+                        record=dict(edge),
                     )
+                )
 
     max_items = max(0, limit)
-    total_count = (
-        len(added_nodes)
-        + len(modified_nodes)
-        + len(added_edges)
-        + len(modified_edges)
-        + len(retired_edges)
-    )
+    total_count = len(added_nodes) + len(modified_nodes) + len(added_edges) + len(modified_edges) + len(retired_edges)
     truncated = total_count > max_items
 
     if len(added_nodes) > max_items:

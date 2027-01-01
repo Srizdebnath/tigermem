@@ -76,10 +76,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
 
       - name: Verify tag matches package version and CHANGELOG.md
         env:
@@ -123,7 +124,8 @@ jobs:
           npm test
           npm run build
 
+      # Trusted publishing (OIDC): no NODE_AUTH_TOKEN / NPM_TOKEN is passed.
+      # Auth comes from the job's id-token: write permission and the trusted
+      # publisher configured on npmjs.com for this package and workflow file.
       - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance

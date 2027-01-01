@@ -9,7 +9,7 @@ from tigermem.stores.sqlite import SQLiteStore
 from tigermem.stores.tigergraph import TigerGraphStore
 from tigermem.testing import unique_ns
 
-__all__ = ["make_sqlite_store", "make_live_tg_store_if_configured", "unique_ns"]
+__all__ = ["make_live_tg_store_if_configured", "make_sqlite_store", "unique_ns"]
 
 
 async def make_sqlite_store(path: str = ":memory:") -> SQLiteStore:

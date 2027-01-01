@@ -12,10 +12,11 @@ Handles:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import hashlib
 import re
-from typing import Any, Collection, Mapping, Protocol, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from tigermem.contradiction import (
     ContradictionMode,
@@ -29,10 +30,10 @@ from tigermem.extraction.regex_extractor import ExtractionBundle, extract_with_r
 from tigermem.extraction.spacy_extractor import SpacyExtractor, is_spacy_available
 from tigermem.resolution import (
     EntityCandidate,
+    ResolutionConflictError,
     ResolutionTier,
     canonical_name,
     check_external_id_conflict,
-    ResolutionConflictError,
     resolve_entities,
 )
 

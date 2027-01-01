@@ -11,7 +11,11 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from tigermem._export_tg_schema import export_typed_schema, export_typed_schema_to_files, map_property_type
+from tigermem._export_tg_schema import (  # noqa: E402
+    export_typed_schema,
+    export_typed_schema_to_files,
+    map_property_type,
+)
 
 
 class TestExportTGSchema(unittest.TestCase):

@@ -8,7 +8,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { type CodeEdge, type CodeFileIndex, CodeParseError, type CodeSymbol } from "./parser.ts";
+import { type CodeEdge, type CodeFileIndex, CodeParseError, type CodeSymbol } from "./parser.js";
 
 const ROLE_DEFINITION = 0x1;
 const ROLE_IMPORT = 0x2;
@@ -33,7 +33,11 @@ interface RawScipOccurrence {
 interface RawScipSymbolInfo {
   symbol?: string;
   kind?: string | number;
-  relationships?: Array<{ symbol?: string; is_implementation?: boolean; isImplementation?: boolean }>;
+  relationships?: Array<{
+    symbol?: string;
+    is_implementation?: boolean;
+    isImplementation?: boolean;
+  }>;
 }
 
 interface RawScipDocument {
@@ -57,17 +61,25 @@ export interface RawScipIndex {
 function shortSymbolName(scipSymbol: string): string {
   if (!scipSymbol) return "";
   if (scipSymbol.startsWith("local ")) return scipSymbol.replaceAll(" ", "_");
-  let tail = scipSymbol.replace(/[().]+$/, "").split("/").pop() ?? scipSymbol;
+  let tail =
+    scipSymbol
+      .replace(/[().]+$/, "")
+      .split("/")
+      .pop() ?? scipSymbol;
   for (const sep of ["#", "."]) {
     if (tail.includes(sep)) {
       const parts = tail.split(sep).filter(Boolean);
-      if (parts.length > 0) tail = parts[parts.length - 1];
+      const last = parts[parts.length - 1];
+      if (last !== undefined) tail = last;
     }
   }
   return tail.replace(/\(\)$/, "") || scipSymbol;
 }
 
-function symbolKindFromScip(rawKind: string | number | undefined, name: string): CodeSymbol["kind"] {
+function symbolKindFromScip(
+  rawKind: string | number | undefined,
+  name: string,
+): CodeSymbol["kind"] {
   if (typeof rawKind === "string") {
     const lower = rawKind.toLowerCase();
     if (lower.includes("class") || lower.includes("struct")) return "class";
@@ -120,7 +132,7 @@ export function loadScipObject(data: RawScipIndex): ScipIndexData {
       if (!scipSym) continue;
       const roles = occ.symbol_roles ?? occ.symbolRoles ?? 0;
       if ((roles & ROLE_DEFINITION) !== 0) {
-        const line = occ.range && occ.range.length > 0 ? occ.range[0] + 1 : 1;
+        const line = occ.range && occ.range.length > 0 ? (occ.range[0] ?? 0) + 1 : 1;
         const short = shortSymbolName(scipSym);
         const symId = `sym:${relPath}::${short}`;
         defOwners.set(scipSym, symId);
@@ -153,11 +165,12 @@ export function loadScipObject(data: RawScipIndex): ScipIndexData {
       const srcId = (info.symbol && defOwners.get(info.symbol)) || fileNodeId;
       for (const rel of info.relationships ?? []) {
         if (!rel.symbol) continue;
+        const relToId = defOwners.get(rel.symbol);
         const edge: CodeEdge = {
           fromId: srcId,
           edgeType: rel.is_implementation || rel.isImplementation ? "EXTENDS" : "REFERENCES",
           toName: shortSymbolName(rel.symbol),
-          toId: defOwners.get(rel.symbol),
+          ...(relToId !== undefined ? { toId: relToId } : {}),
           filePath: relPath,
           line: 1,
         };
@@ -171,15 +184,16 @@ export function loadScipObject(data: RawScipIndex): ScipIndexData {
       if (!scipSym) continue;
       const roles = occ.symbol_roles ?? occ.symbolRoles ?? 0;
       if ((roles & ROLE_DEFINITION) !== 0) continue;
-      const line = occ.range && occ.range.length > 0 ? occ.range[0] + 1 : 1;
+      const line = occ.range && occ.range.length > 0 ? (occ.range[0] ?? 0) + 1 : 1;
       const short = shortSymbolName(scipSym);
       const isImport = (roles & ROLE_IMPORT) !== 0;
       if (isImport) fidx.imports.push(short);
+      const occToId = defOwners.get(scipSym);
       fidx.edges.push({
         fromId: fileNodeId,
         edgeType: isImport ? "IMPORTS" : "REFERENCES",
         toName: short,
-        toId: defOwners.get(scipSym),
+        ...(occToId !== undefined ? { toId: occToId } : {}),
         filePath: relPath,
         line,
       });

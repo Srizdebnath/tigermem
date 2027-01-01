@@ -1,4 +1,10 @@
-export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
 
 export type Stance = "preference" | "disinterest";
 export type Status = "active" | "completed" | "reversed";
@@ -20,7 +26,14 @@ export type TimelineChange =
   | "entity_retyped"
   | "entity_deleted"
   | "relation_deleted";
-export type SyncStatus = "unchanged" | "added" | "updated" | "moved" | "removed" | "skipped" | "failed";
+export type SyncStatus =
+  | "unchanged"
+  | "added"
+  | "updated"
+  | "moved"
+  | "removed"
+  | "skipped"
+  | "failed";
 export type PruneCriterion = "min_relevance" | "older_than" | "orphaned" | "retired_source";
 export type ContextKind = "passage" | "relation" | "preference" | "decision" | "entity";
 export type ContextLabel = "certified" | "conflict" | "unsourced" | "via_hub" | "retired";

@@ -5,8 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from tigermem.client import TigerMem
-from tigermem.stores.sqlite import SQLiteStore
+from tigermem import SQLiteStore, TigerMem
 
 
 async def main() -> None:

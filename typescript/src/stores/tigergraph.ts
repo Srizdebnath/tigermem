@@ -12,10 +12,16 @@ import {
   matchProps,
   nodePk,
   parseNodePk,
-} from "./docRows.ts";
-import { TigerGraphHTTPClient, type TigerGraphHTTPConfig } from "./tgHttp.ts";
+} from "./docRows.js";
+import { TigerGraphHTTPClient, type TigerGraphHTTPConfig } from "./tgHttp.js";
 
-function vertexAttrs(ns: string, label: string, nodeId: string, props?: DocObject | null, extraLabel?: string | null) {
+function vertexAttrs(
+  ns: string,
+  label: string,
+  nodeId: string,
+  props?: DocObject | null,
+  extraLabel?: string | null,
+) {
   return {
     ns: { value: ns },
     label: { value: label },
@@ -73,7 +79,8 @@ function splitTgPk(pk: string): [string, string, string] {
   const first = pk.indexOf(",");
   if (first !== -1) {
     const second = pk.indexOf(",", first + 1);
-    if (second !== -1) return [pk.slice(0, first), pk.slice(first + 1, second), pk.slice(second + 1)];
+    if (second !== -1)
+      return [pk.slice(0, first), pk.slice(first + 1, second), pk.slice(second + 1)];
   }
   return ["", "", pk];
 }
@@ -81,8 +88,9 @@ function splitTgPk(pk: string): [string, string, string] {
 function decodeTgEdge(item: Record<string, unknown>): EdgeRecord {
   const attrs = (item.attributes ?? item) as Record<string, unknown>;
   const ek = String(attrs.edge_key ?? item.discriminator ?? "");
-  const fromPk = String(item.from_id ?? "");
-  const toPk = String(item.to_id ?? "");
+  // GSQL query output uses from_id/to_id; direct RESTPP edge reads use v_id1/v_id2.
+  const fromPk = String(item.from_id ?? item.v_id1 ?? "");
+  const toPk = String(item.to_id ?? item.v_id2 ?? "");
   let fromNs = "";
   let fromLabelPk = "";
   let fromId = "";
@@ -111,7 +119,11 @@ function extractList(resp: Record<string, unknown>, key: string): Array<Record<s
   const results = resp.results;
   if (Array.isArray(results)) {
     for (const entry of results) {
-      if (entry && typeof entry === "object" && Array.isArray((entry as Record<string, unknown>)[key])) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        Array.isArray((entry as Record<string, unknown>)[key])
+      ) {
         return (entry as Record<string, unknown>)[key] as Array<Record<string, unknown>>;
       }
     }
@@ -143,7 +155,9 @@ const TIGERVECTOR_MARKERS = [
 
 function validateVector(vec: readonly number[], field = "embedding"): number[] {
   if (!Array.isArray(vec) || vec.length === 0) {
-    throw new StoreError(`${field} must be a non-empty array of numbers.`, { code: "invalid_input" });
+    throw new StoreError(`${field} must be a non-empty array of numbers.`, {
+      code: "invalid_input",
+    });
   }
   return vec.map((x) => Number(x));
 }
@@ -273,8 +287,9 @@ export class TigerGraphStore {
         },
       });
     }
-    const matches = await this.matchNodes(ns, { label, limit: 1000 });
-    return matches.find((n) => n.id === nodeId) ?? null;
+    const raw = await this.http.getVertex("TMNode", pk);
+    if (raw === null) return null;
+    return decodeTgNode(raw);
   }
 
   async nodeExists(ns: string, label: string, nodeId: string): Promise<boolean> {
@@ -314,12 +329,21 @@ export class TigerGraphStore {
 
   async upsertNodes(
     ns: string,
-    nodes: Array<{ label: string; id: string; props?: DocObject | null; extra_label?: string | null }>,
+    nodes: Array<{
+      label: string;
+      id: string;
+      props?: DocObject | null;
+      extra_label?: string | null;
+    }>,
   ): Promise<number> {
     this.ensureOpen();
     if (nodes.length === 0) return 0;
     const entries = nodes.map(
-      (n) => [nodePk(ns, n.label, n.id), vertexAttrs(ns, n.label, n.id, n.props, n.extra_label)] as const,
+      (n) =>
+        [
+          nodePk(ns, n.label, n.id),
+          vertexAttrs(ns, n.label, n.id, n.props, n.extra_label),
+        ] as const,
     );
     if (this.txActive) {
       for (const [pk, attrs] of entries) this.txVertices.set(pk, attrs);
@@ -331,7 +355,12 @@ export class TigerGraphStore {
     return entries.length;
   }
 
-  async removeNodeLabel(ns: string, label: string, nodeId: string, extraLabel: string): Promise<boolean> {
+  async removeNodeLabel(
+    ns: string,
+    label: string,
+    nodeId: string,
+    extraLabel: string,
+  ): Promise<boolean> {
     this.ensureOpen();
     const existing = await this.getNode(ns, label, nodeId);
     if (!existing || existing.extra_label !== extraLabel) return false;
@@ -399,9 +428,16 @@ export class TigerGraphStore {
     return total;
   }
 
-  async deleteNodesBy(ns: string, opts: { label?: string; where?: DocObject } = {}): Promise<number> {
+  async deleteNodesBy(
+    ns: string,
+    opts: { label?: string; where?: DocObject } = {},
+  ): Promise<number> {
     this.ensureOpen();
-    const nodes = await this.matchNodes(ns, { label: opts.label, where: opts.where, limit: 100_000 });
+    const nodes = await this.matchNodes(ns, {
+      ...(opts.label !== undefined ? { label: opts.label } : {}),
+      ...(opts.where !== undefined ? { where: opts.where } : {}),
+      limit: 100_000,
+    });
     if (nodes.length === 0) return 0;
     const pks = nodes.map((n) => n.pk);
     let total = 0;
@@ -431,7 +467,7 @@ export class TigerGraphStore {
     const fromPk = nodePk(ns, fromLabel, fromId);
     const toPk = nodePk(ns, toLabel, toId);
     const attrs = edgeAttrs(ns, edgeType, edgeId, revision, isCurrent, fromLabel, toLabel, props);
-    const payloadEdges: Array<[string, string, Record<string, { value: unknown }>]> = [];
+    const payloadEdges: Array<[string, string, ReturnType<typeof edgeAttrs>]> = [];
     if (isCurrent) {
       const prior = await this.listEdgeVersions(ns, edgeId);
       for (const v of prior) {
@@ -582,6 +618,29 @@ export class TigerGraphStore {
     const limit = opts.limit ?? 1000;
     if (limit <= 0) return [];
     const skip = opts.skip ?? 0;
+    if (opts.fromId && opts.fromLabel) {
+      const fromPk = nodePk(ns, opts.fromLabel, opts.fromId);
+      const rawEdges = await this.http.getEdgesFrom("TMNode", fromPk, "TMEdge");
+      const out: EdgeRecord[] = [];
+      let skipped = 0;
+      for (const raw of rawEdges) {
+        const edge = decodeTgEdge(raw);
+        if (edge.ns !== ns) continue;
+        if (opts.toLabel && edge.to_label !== opts.toLabel) continue;
+        if (opts.edgeType && edge.type !== opts.edgeType) continue;
+        if (opts.toId && edge.to_id !== opts.toId) continue;
+        if ((opts.currentOnly ?? true) && !edge.is_current) continue;
+        if (opts.idGt && edge.id <= opts.idGt) continue;
+        if (!matchProps(edge.properties, opts.where)) continue;
+        if (skipped < skip) {
+          skipped += 1;
+          continue;
+        }
+        out.push(edge);
+        if (out.length >= limit) break;
+      }
+      return out;
+    }
     const resp = await this.http.runQuery("tm_match_edges", {
       ns_filter: ns,
       from_label: opts.fromLabel ?? "",
@@ -629,7 +688,7 @@ export class TigerGraphStore {
     const edges = await this.matchEdges(ns, {
       fromLabel,
       fromId,
-      edgeType: opts.edgeType,
+      ...(opts.edgeType !== undefined ? { edgeType: opts.edgeType } : {}),
       currentOnly: opts.currentOnly ?? true,
       limit: 10_000,
     });
@@ -672,7 +731,9 @@ export class TigerGraphStore {
     const maxRows = Math.max(0, opts?.maxRows ?? 1000);
     const results = resp.results;
     if (Array.isArray(results)) {
-      return results.slice(0, maxRows).map((r) => (r && typeof r === "object" ? (r as DocObject) : { value: r }));
+      return results
+        .slice(0, maxRows)
+        .map((r) => (r && typeof r === "object" ? (r as DocObject) : { value: r }));
     }
     if (results && typeof results === "object") {
       return [results as DocObject].slice(0, maxRows);
@@ -697,7 +758,9 @@ export class TigerGraphStore {
     this.ensureOpen();
     const attr = (opts.embeddingAttr ?? "embedding").trim();
     if (!attr) {
-      throw new StoreError("embeddingAttr must be a non-empty attribute name.", { code: "invalid_input" });
+      throw new StoreError("embeddingAttr must be a non-empty attribute name.", {
+        code: "invalid_input",
+      });
     }
     const defaultLabel = opts.label ?? "Entity";
     const items: Array<[string, string, number[]]> = [];
@@ -707,7 +770,11 @@ export class TigerGraphStore {
         if (Array.isArray(entry)) {
           items.push([defaultLabel, String(entry[0]), validateVector(entry[1])]);
         } else {
-          items.push([String(entry.label ?? defaultLabel), String(entry.id), validateVector(entry.embedding)]);
+          items.push([
+            String(entry.label ?? defaultLabel),
+            String(entry.id),
+            validateVector(entry.embedding),
+          ]);
         }
       }
     } else {
@@ -717,7 +784,9 @@ export class TigerGraphStore {
     }
     if (items.length === 0) return 0;
 
-    const expectedDim = items[0][2].length;
+    const firstItem = items[0];
+    if (!firstItem) return 0;
+    const expectedDim = firstItem[2].length;
     for (const [, nodeId, vec] of items) {
       if (vec.length !== expectedDim) {
         throw new StoreError(
@@ -784,10 +853,13 @@ export class TigerGraphStore {
       resp = await this.http.runQuery("tm_vector_search", params);
     } catch (err) {
       if (err instanceof StoreError && isTigerVectorConfigError(err)) {
-        throw new StoreError("TigerVector query 'tm_vector_search' is not configured on the target graph.", {
-          code: "tigervector_not_configured",
-          hint: "ALTER GRAPH to add the EMBEDDING attribute on TMNode and install gsql/queries/tm_vector_search.gsql.",
-        });
+        throw new StoreError(
+          "TigerVector query 'tm_vector_search' is not configured on the target graph.",
+          {
+            code: "tigervector_not_configured",
+            hint: "ALTER GRAPH to add the EMBEDDING attribute on TMNode and install gsql/queries/tm_vector_search.gsql.",
+          },
+        );
       }
       throw err;
     }

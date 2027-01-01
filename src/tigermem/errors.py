@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import errno
 import json
-import os
 import re
 import socket
-import sys
 import unicodedata
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
@@ -15,50 +13,52 @@ if TYPE_CHECKING:
     from .models import SchemaViolation
 
 __all__ = [
-    "ErrorCode",
     "HINTS",
-    "WarningCode",
-    "WARNING_HINTS",
     "STORE_CLOSED_MESSAGE",
-    "TigerMemError",
-    "ValidationError",
-    "NotFoundError",
+    "WARNING_HINTS",
     "ConflictError",
+    "ErrorCode",
     "ExtractionError",
-    "SetupError",
-    "PromptTemplateError",
-    "StoreError",
-    "TransientError",
     "InternalError",
-    "mcp_warning_hints",
-    "stored_data_error",
-    "needs_llm",
-    "read_only_store",
-    "missing_store",
-    "unsupported_read",
-    "inconsistent_snapshot",
+    "NotFoundError",
+    "PromptTemplateError",
+    "SetupError",
+    "StoreError",
+    "TigerMemError",
+    "TransientError",
+    "ValidationError",
+    "WarningCode",
+    "connection_lost",
+    "connection_reason",
+    "error_reason",
+    "escape_controls",
     "graph_unavailable",
+    "inconsistent_snapshot",
     "internal_error",
     "mask_uri",
-    "redact_uri",
-    "redact_urls",
-    "redact_uris",
+    "mcp_warning_hints",
+    "missing_store",
+    "needs_llm",
+    "read_only_store",
     "redact_secret",
+    "redact_uri",
+    "redact_uris",
+    "redact_urls",
     "require_encoded_userinfo",
     "split_scheme",
-    "escape_controls",
-    "error_reason",
-    "connection_reason",
-    "connection_lost",
+    "stored_data_error",
+    "unsupported_read",
 ]
 
 
 ErrorCode = Literal[
     "invalid_argument",
+    "invalid_input",
     "unknown_key",
     "credential_in_project",
     "invalid_setting",
     "llm_required",
+    "llm_unavailable",
     "embedder_required",
     "schema_required",
     "schema_violation",
@@ -87,7 +87,12 @@ ErrorCode = Literal[
     "missing_package",
     "outdated_package",
     "not_found",
+    "entity_not_found",
+    "relation_not_found",
+    "preference_not_found",
+    "decision_not_found",
     "already_exists",
+    "conflict",
     "extraction_failed",
     "llm_rate_limited",
     "llm_auth_failed",
@@ -99,6 +104,8 @@ ErrorCode = Literal[
     "invalid_stored_data",
     "graph_closed",
     "store_closed",
+    "store_error",
+    "transient_error",
     "store_unreachable",
     "store_locked",
     "store_migration_required",
@@ -114,15 +121,30 @@ ErrorCode = Literal[
     "graph_unavailable",
     "write_too_large",
     "write_conflict",
+    "write_disabled",
     "store_busy",
     "connection_lost",
     "internal_error",
+    "validation_error",
+    "unsupported_operation",
+    "unsupported_language",
+    "unsupported_citation",
+    "unknown_relation_type",
+    "unknown_property",
+    "unknown_entity_type",
+    "tigervector_not_configured",
+    "value_below_min",
+    "value_above_max",
 ]
 
 HINTS: dict[ErrorCode, str] = {
     "invalid_argument": (
         "An argument, input field, or option has an invalid value. Use the message and `field` to locate it "
         "and supply the required type, format, or range."
+    ),
+    "invalid_input": (
+        "An input field or option has an invalid value. Use the message and `field` to locate it and supply the "
+        "required type, format, or range."
     ),
     "unknown_key": (
         "The call does not accept the key or option named in the message. Rename it to the `did you mean` "
@@ -371,6 +393,39 @@ HINTS: dict[ErrorCode, str] = {
         "idle connection or the server restarts. Run the same call again; it opens a new connection. When the message "
         "says the write may already be stored, read it back first and run it again only if it is missing."
     ),
+    "llm_unavailable": (
+        "The configured LLM provider or model is unavailable. Check provider configuration and credentials."
+    ),
+    "entity_not_found": "The requested entity id was not found in the active namespace. Check the id and namespace.",
+    "relation_not_found": (
+        "The requested relation id was not found in the active namespace. Check the id and namespace."
+    ),
+    "preference_not_found": (
+        "The requested preference id was not found in the active namespace. Check the id and namespace."
+    ),
+    "decision_not_found": (
+        "The requested decision id was not found in the active namespace. Check the id and namespace."
+    ),
+    "conflict": "The operation conflicts with current state. Review the message and existing resource before retrying.",
+    "store_error": "The store reported an error. Check the message and store configuration, then retry if appropriate.",
+    "transient_error": "A transient backend error occurred. Retry the operation; if it persists, check store health.",
+    "validation_error": "The input failed validation. Use the message and field to correct the value.",
+    "unsupported_operation": "This operation is not supported by the configured store or mode.",
+    "unsupported_language": "The requested language is not supported. Use a supported language.",
+    "unsupported_citation": "The requested citation format or source is not supported.",
+    "unknown_relation_type": (
+        "The relation type is not known to the schema. Check the schema or use a declared relation type."
+    ),
+    "unknown_property": "The property is not known to the schema. Check the schema or use a declared property.",
+    "unknown_entity_type": (
+        "The entity type is not known to the schema. Check the schema or use a declared entity type."
+    ),
+    "tigervector_not_configured": (
+        "TigerVector is not configured for this graph. Configure a TigerGraph vector index before using vector search."
+    ),
+    "write_disabled": "Writes are disabled for this store or session.",
+    "value_below_min": "The value is below the allowed minimum. Increase it to meet the constraint.",
+    "value_above_max": "The value is above the allowed maximum. Reduce it to meet the constraint.",
     "internal_error": (
         "An unexpected error reached the CLI or MCP boundary and was not mapped to a specific code. The message "
         "keeps the original error with any credentials masked. Report it with the message if it persists."
@@ -937,10 +992,6 @@ def internal_error(exc: BaseException, *uris: str | None) -> InternalError:
     return InternalError(redact_uris(f"{type(exc).__name__}: {exc}", *uris))
 
 
-def setting_hint(key: str) -> str:
-    return f"the {key} option (or TIGERMEM_{key.upper()})"
-
-
 _SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
 _AT_SIGNS = ("@", "\uff20", "\ufe6b")
 _URL_RE = re.compile(r"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+")
@@ -1077,8 +1128,9 @@ def _connect_failure(exc: BaseException | None, seen: set[int]) -> str:
         return ""
     seen.add(id(exc))
     codes = _LOOKUP_CODES if isinstance(exc, socket.gaierror) else _CONNECT_CODES
-    code = errno.ECONNREFUSED if isinstance(exc, ConnectionRefusedError) else getattr(exc, "errno", None)
-    return codes.get(code) or _connect_failure(exc.__cause__ or exc.__context__, seen)
+    code: int | None = errno.ECONNREFUSED if isinstance(exc, ConnectionRefusedError) else getattr(exc, "errno", None)
+    reason = codes.get(code) if code is not None else None
+    return reason or _connect_failure(exc.__cause__ or exc.__context__, seen)
 
 
 def connection_reason(exc: BaseException) -> str:
@@ -1134,14 +1186,3 @@ def escape_controls(text: str) -> str:
             else:
                 out.append(ch)
     return "".join(out)
-
-
-def on_path(name: str, *, absolute: bool = False) -> str | None:
-    """Find an executable in non-empty PATH entries only."""
-    suffixes = os.environ.get("PATHEXT", ".EXE").split(";") if sys.platform == "win32" else [""]
-    for folder in os.environ.get("PATH", os.defpath).split(os.pathsep):
-        for suffix in suffixes if folder and (os.path.isabs(folder) or not absolute) else ():
-            path = os.path.join(folder, name + suffix)
-            if os.path.isfile(path) and os.access(path, os.X_OK):
-                return path
-    return None

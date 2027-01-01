@@ -4,10 +4,15 @@
  */
 
 import { execFile } from "node:child_process";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
-import { DEFAULT_EXCLUDES, matchesAnyGlob, PathContainmentError, resolveWithinWorkspace } from "../sync.ts";
+import {
+  DEFAULT_EXCLUDES,
+  PathContainmentError,
+  matchesAnyGlob,
+  resolveWithinWorkspace,
+} from "../sync.js";
 import {
   type CodeEdge,
   type CodeEndpoint,
@@ -16,12 +21,19 @@ import {
   type CodeSymbol,
   detectLanguage,
   parseFile,
-} from "./parser.ts";
+} from "./parser.js";
 
 const execFileAsync = promisify(execFile);
 
 export const IMPACT_EDGE_TYPES = new Set([
-  "CALLS", "IMPORTS", "CONSTRUCTS", "REFERENCES", "EXTENDS", "IMPLEMENTS", "EXPOSES", "TESTS",
+  "CALLS",
+  "IMPORTS",
+  "CONSTRUCTS",
+  "REFERENCES",
+  "EXTENDS",
+  "IMPLEMENTS",
+  "EXPOSES",
+  "TESTS",
 ]);
 
 export interface ImpactItem {
@@ -89,7 +101,8 @@ function rebuildIndexes(graph: CodeGraph): void {
           }
         }
       }
-      const resolved: CodeEdge = targetId === edge.toId ? edge : { ...edge, toId: targetId };
+      const resolved: CodeEdge =
+        targetId === undefined || targetId === edge.toId ? edge : { ...edge, toId: targetId };
       graph.edges.push(resolved);
       if (targetId) {
         const outList = graph.outAdj.get(resolved.fromId) ?? [];
@@ -107,7 +120,7 @@ function rebuildIndexes(graph: CodeGraph): void {
 function createEmptyGraph(root: string, commit?: string): CodeGraph {
   return {
     root,
-    commit,
+    ...(commit !== undefined ? { commit } : {}),
     files: new Map(),
     symbols: new Map(),
     edges: [],
@@ -121,11 +134,15 @@ function createEmptyGraph(root: string, commit?: string): CodeGraph {
 }
 
 function resolveSymbolId(graph: CodeGraph, identifier: string): string {
-  if (graph.symbols.has(identifier) || identifier.startsWith("endpoint:") || identifier.startsWith("file:")) {
+  if (
+    graph.symbols.has(identifier) ||
+    identifier.startsWith("endpoint:") ||
+    identifier.startsWith("file:")
+  ) {
     return identifier;
   }
   const matches = graph.nameToIds.get(identifier);
-  if (matches && matches.length > 0) return [...matches].sort()[0];
+  if (matches && matches.length > 0) return [...matches].sort()[0] ?? identifier;
   return identifier;
 }
 
@@ -192,15 +209,28 @@ async function walkCode(
   }
 }
 
-export async function indexCode(rootDir: string, options: IndexCodeOptions = {}): Promise<CodeGraph> {
+export async function indexCode(
+  rootDir: string,
+  options: IndexCodeOptions = {},
+): Promise<CodeGraph> {
   const target = options.workspaceRoot
     ? await resolveWithinWorkspace(rootDir, options.workspaceRoot, "root")
     : await realpath(rootDir);
   const wsRoot = options.workspaceRoot ? await realpath(options.workspaceRoot) : target;
   const excludeGlobs = options.excludeGlobs ?? DEFAULT_EXCLUDES;
-  const allowedLangs = options.languages ? new Set(options.languages.map((l) => l.toLowerCase())) : undefined;
+  const allowedLangs = options.languages
+    ? new Set(options.languages.map((l) => l.toLowerCase()))
+    : undefined;
   const graph = createEmptyGraph(target);
-  await walkCode(target, wsRoot, target, excludeGlobs, allowedLangs, options.skipUnavailableParsers ?? true, graph);
+  await walkCode(
+    target,
+    wsRoot,
+    target,
+    excludeGlobs,
+    allowedLangs,
+    options.skipUnavailableParsers ?? true,
+    graph,
+  );
   rebuildIndexes(graph);
   return graph;
 }
@@ -213,7 +243,9 @@ export interface CodeImpactOptions {
   gsqlRunner?: (
     queryName: string,
     params: Record<string, unknown>,
-  ) => Promise<{ impacted?: Array<Record<string, unknown>> }> | { impacted?: Array<Record<string, unknown>> };
+  ) =>
+    | Promise<{ impacted?: Array<Record<string, unknown>> }>
+    | { impacted?: Array<Record<string, unknown>> };
   ns?: string;
 }
 
@@ -300,7 +332,14 @@ export async function codeImpact(
     }
   }
 
-  return { rootId, direction, maxDepth, engine: "sdk", impacted, fallbackReason };
+  return {
+    rootId,
+    direction,
+    maxDepth,
+    engine: "sdk",
+    impacted,
+    ...(fallbackReason !== undefined ? { fallbackReason } : {}),
+  };
 }
 
 export function codeUnused(
@@ -314,7 +353,12 @@ export function codeUnused(
   const referenced = new Set<string>();
 
   for (const edge of graph.edges) {
-    if (edge.toId && ["CALLS", "CONSTRUCTS", "REFERENCES", "EXTENDS", "IMPLEMENTS", "TESTS"].includes(edge.edgeType)) {
+    if (
+      edge.toId &&
+      ["CALLS", "CONSTRUCTS", "REFERENCES", "EXTENDS", "IMPLEMENTS", "TESTS"].includes(
+        edge.edgeType,
+      )
+    ) {
       referenced.add(edge.toId);
     }
   }
@@ -351,20 +395,45 @@ export async function atCommit(
   options?: { excludeGlobs?: readonly string[]; skipUnavailableParsers?: boolean },
 ): Promise<CodeGraph> {
   const root = await realpath(repoRoot);
-  const { stdout: shaRaw } = await execFileAsync("git", ["-C", root, "rev-parse", "--verify", `${commit}^{commit}`]);
+  const { stdout: shaRaw } = await execFileAsync("git", [
+    "-C",
+    root,
+    "rev-parse",
+    "--verify",
+    `${commit}^{commit}`,
+  ]);
   const sha = shaRaw.trim();
-  const { stdout: treeRaw } = await execFileAsync("git", ["-C", root, "ls-tree", "-r", "--name-only", sha]);
+  const { stdout: treeRaw } = await execFileAsync("git", [
+    "-C",
+    root,
+    "ls-tree",
+    "-r",
+    "--name-only",
+    sha,
+  ]);
   const excludeGlobs = options?.excludeGlobs ?? DEFAULT_EXCLUDES;
   const skipUnavailable = options?.skipUnavailableParsers ?? true;
   const graph = createEmptyGraph(root, sha);
 
-  for (const relPosix of treeRaw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).sort()) {
+  for (const relPosix of treeRaw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .sort()) {
     if (matchesAnyGlob(relPosix, excludeGlobs)) continue;
     const spec = detectLanguage(relPosix);
     if (!spec) continue;
-    const { stdout: source } = await execFileAsync("git", ["-C", root, "show", `${sha}:${relPosix}`]);
+    const { stdout: source } = await execFileAsync("git", [
+      "-C",
+      root,
+      "show",
+      `${sha}:${relPosix}`,
+    ]);
     try {
-      graph.files.set(relPosix, parseFile(relPosix, source, { relPath: relPosix, language: spec.name }));
+      graph.files.set(
+        relPosix,
+        parseFile(relPosix, source, { relPath: relPosix, language: spec.name }),
+      );
     } catch (err) {
       if (err instanceof CodeParseError && err.code === "missing_package" && skipUnavailable) {
         graph.skippedFiles.push(relPosix);

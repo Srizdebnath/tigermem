@@ -10,8 +10,8 @@ import {
   loadGraphFromStore,
   round6,
   tokenize,
-} from "./retrieval.ts";
-import type { GraphEdge, GraphNode, GraphStoreLike, SchemaLike } from "./retrieval.ts";
+} from "./retrieval.js";
+import type { GraphEdge, GraphNode, GraphStoreLike, SchemaLike } from "./retrieval.js";
 
 const STOPWORDS = new Set([
   "a",
@@ -149,14 +149,16 @@ function connectedComponents(
     const queue: Array<[string, number]> = [[start, 0]];
     let head = 0;
     while (head < queue.length) {
-      const [curr, d] = queue[head++];
+      const next = queue[head++];
+      if (!next) break;
+      const [curr, d] = next;
       if (d >= depth) continue;
       for (const [nxt] of adj.get(curr) ?? []) {
         if (!visited.has(nxt)) {
           visited.set(nxt, d + 1);
           if (targetSet.has(nxt) && nxt !== start) {
-            tAdj.get(start)!.add(nxt);
-            tAdj.get(nxt)!.add(start);
+            tAdj.get(start)?.add(nxt);
+            tAdj.get(nxt)?.add(start);
           }
           queue.push([nxt, d + 1]);
         }
@@ -174,6 +176,7 @@ function connectedComponents(
     let head = 0;
     while (head < q.length) {
       const curr = q[head++];
+      if (curr === undefined) break;
       comp.push(curr);
       for (const nxt of Array.from(tAdj.get(curr) ?? []).sort(cmpStr)) {
         if (!seen.has(nxt)) {
@@ -305,7 +308,7 @@ export async function checkAnswerable(
 function extractCitationIndices(text: string): number[] {
   const indices: number[] = [];
   for (const match of text.matchAll(CITATION_BRACKET_RE)) {
-    for (const part of match[1].split(",")) {
+    for (const part of (match[1] ?? "").split(",")) {
       const trimmed = part.trim();
       if (/^\d+$/.test(trimmed)) indices.push(Number(trimmed));
     }
@@ -385,7 +388,7 @@ export function checkCitations(
       if (!overlap) {
         issues.push({
           code: "unsupported_citation",
-          index: sentCites[0],
+          index: sentCites[0] ?? null,
           message: `Citation [${sentCites.join(", ")}] shares no content terms with claim: ${sentClean.trim().slice(0, 80)}`,
         });
       }

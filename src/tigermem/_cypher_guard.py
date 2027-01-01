@@ -108,9 +108,7 @@ def _scan_tokens(query: str) -> tuple[list[tuple[str, str]], list[str]]:
             continue
 
         # Single-line comment: // ... or -- ...
-        if (ch == "/" and i + 1 < n and query[i + 1] == "/") or (
-            ch == "-" and i + 1 < n and query[i + 1] == "-"
-        ):
+        if (ch == "/" and i + 1 < n and query[i + 1] == "/") or (ch == "-" and i + 1 < n and query[i + 1] == "-"):
             nl = query.find("\n", i + 2)
             i = n if nl == -1 else nl + 1
             continue

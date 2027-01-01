@@ -54,9 +54,7 @@ class CitationsTests(unittest.TestCase):
         self.assertEqual(len(disconn.components), 2)
 
         store = _InMemoryStore(nodes, edges)
-        async_report = asyncio.run(
-            check_answerable(store, "default", "Alice Acme", terms=["alice", "acme"])
-        )
+        async_report = asyncio.run(check_answerable(store, "default", "Alice Acme", terms=["alice", "acme"]))
         self.assertTrue(async_report.answerable)
 
     def test_answerable_with_synonyms(self) -> None:

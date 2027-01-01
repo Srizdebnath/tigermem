@@ -35,4 +35,5 @@ The `tigermem` CLI wraps runtime setup, CRUD resources, retrieval, diffing, main
 | `decision` | `get`, `list`, `create`, `update`, `delete`. |
 | `source` | `list`, `versions`, `forget` (`--mode {retire,erase}`, `--dry-run`). |
 | `maintenance` | `decay`, `prune`, `duplicate-entities`, `dedupe`, `rename-type`, `migrate-attributes`, `doctor`. |
+| `export-typed-schema` | Export a TBox schema as typed TigerGraph GSQL DDL + loading job (`--schema-file`, `--schema-json`, `--graph-name`, `--job-name`, `--vector-dim`, `--output-dir`, `--no-reverse-edges`). |
 | `mcp` | Run stdio MCP server (`--tools {read,write,all}`). |

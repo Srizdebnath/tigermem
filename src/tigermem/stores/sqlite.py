@@ -10,12 +10,12 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import threading
-from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 from tigermem.stores._docrows import (
     StoreError,
-    ValidationError,
     assert_read_only_cypher,
     decode_doc,
     edge_key,
@@ -119,10 +119,6 @@ class SQLiteStore:
                 hint="Create a new store instance before issuing operations.",
             )
 
-    def _maybe_commit_stmt(self) -> None:
-        # When isolation_level=None SQLite autocommits outside an explicit BEGIN.
-        return
-
     async def initialize(self) -> None:
         self._ensure_open()
         with self._lock:
@@ -136,10 +132,8 @@ class SQLiteStore:
             if self._closed:
                 return
             if self._tx_depth > 0:
-                try:
+                with suppress(sqlite3.Error):
                     self._conn.execute("ROLLBACK")
-                except sqlite3.Error:
-                    pass
                 self._tx_depth = 0
             self._closed = True
             self._conn.close()
@@ -161,10 +155,8 @@ class SQLiteStore:
                 with self._lock:
                     self._tx_depth = max(0, self._tx_depth - 1)
                     if depth == 0:
-                        try:
+                        with suppress(sqlite3.Error):
                             self._conn.execute("ROLLBACK")
-                        except sqlite3.Error:
-                            pass
                     else:
                         try:
                             self._conn.execute(f"ROLLBACK TO SAVEPOINT sp_{depth}")
@@ -231,7 +223,8 @@ class SQLiteStore:
                 INSERT INTO tm_nodes (pk, ns, label, extra_label, node_id, doc)
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(pk) DO UPDATE SET
-                    extra_label = CASE WHEN excluded.extra_label != '' THEN excluded.extra_label ELSE tm_nodes.extra_label END,
+                    extra_label = CASE WHEN excluded.extra_label != '' THEN excluded.extra_label
+                       ELSE tm_nodes.extra_label END,
                     doc = excluded.doc
                 """,
                 (pk, ns, label, extra, node_id, encoded),
@@ -261,7 +254,8 @@ class SQLiteStore:
                 INSERT INTO tm_nodes (pk, ns, label, extra_label, node_id, doc)
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(pk) DO UPDATE SET
-                    extra_label = CASE WHEN excluded.extra_label != '' THEN excluded.extra_label ELSE tm_nodes.extra_label END,
+                    extra_label = CASE WHEN excluded.extra_label != '' THEN excluded.extra_label
+                       ELSE tm_nodes.extra_label END,
                     doc = excluded.doc
                 """,
                 rows,
@@ -340,9 +334,7 @@ class SQLiteStore:
                     (label, label),
                 ).fetchall()
             else:
-                rows = self._conn.execute(
-                    "SELECT ns, COUNT(*) AS c FROM tm_nodes GROUP BY ns"
-                ).fetchall()
+                rows = self._conn.execute("SELECT ns, COUNT(*) AS c FROM tm_nodes GROUP BY ns").fetchall()
         return {str(r["ns"]): int(r["c"]) for r in rows}
 
     async def delete_node(self, ns: str, label: str, node_id: str) -> bool:
@@ -633,9 +625,7 @@ class SQLiteStore:
                     "SELECT ns, COUNT(*) AS c FROM tm_edges WHERE is_current = 1 GROUP BY ns"
                 ).fetchall()
             else:
-                rows = self._conn.execute(
-                    "SELECT ns, COUNT(*) AS c FROM tm_edges GROUP BY ns"
-                ).fetchall()
+                rows = self._conn.execute("SELECT ns, COUNT(*) AS c FROM tm_edges GROUP BY ns").fetchall()
         return {str(r["ns"]): int(r["c"]) for r in rows}
 
     async def count_edge_versions_in_ns(self, ns: str) -> int:
@@ -668,7 +658,7 @@ class SQLiteStore:
             SELECT DISTINCT n.*
             FROM tm_edges e
             JOIN tm_nodes n ON n.pk = e.to_pk
-            WHERE {' AND '.join(clauses)}
+            WHERE {" AND ".join(clauses)}
             ORDER BY n.node_id ASC
         """
         with self._lock:

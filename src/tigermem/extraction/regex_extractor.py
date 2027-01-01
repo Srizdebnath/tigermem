@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from typing import Any
 
 _STOP_WORDS = frozenset(
@@ -164,7 +164,11 @@ _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 
 # Subject pattern for relation/preference/decision sentences
 _SUBJ = r"([A-Z][A-Za-z0-9_.+#-]*(?:[ \t]+[A-Z][A-Za-z0-9_.+#-]*){0,3})"
-_OBJ = r"([A-Z.][A-Za-z0-9_.+#-]*(?:[ \t]+(?!(?:since|in|on|from|until|using|with|because|while|when|where|which|who|that|and|but|for|as|by|at|of|into|over|under|after|before|during)\b)[A-Za-z0-9_.+#-]+){0,4}|C\+\+|C#|\.NET)"
+_OBJ = (
+    r"([A-Z.][A-Za-z0-9_.+#-]*(?:[ \t]+"
+    r"(?!(?:since|in|on|from|until|using|with|because|while|when|where|which|who|that|and|but|for|as|by|at|of|into|over|under|after|before|during)\b)"
+    r"[A-Za-z0-9_.+#-]+){0,4}|C\+\+|C#|\.NET)"
+)
 
 _RELATION_RULES: list[tuple[str, re.Pattern[str]]] = [
     ("CO_FOUNDED", re.compile(rf"\b{_SUBJ}\s+co[- ]founded\s+{_OBJ}", re.ASCII)),
@@ -187,7 +191,9 @@ _PREFERENCE_RULES: list[tuple[str, float, re.Pattern[str]]] = [
     (
         "prefer",
         0.8,
-        re.compile(rf"\b{_SUBJ}\s+(?:prefers?|likes?|loves?|favors?)\s+([A-Za-z0-9_.+# -]{{2,60}}?)(?=[.,;\n]|$)", re.ASCII),
+        re.compile(
+            rf"\b{_SUBJ}\s+(?:prefers?|likes?|loves?|favors?)\s+([A-Za-z0-9_.+# -]{{2,60}}?)(?=[.,;\n]|$)", re.ASCII
+        ),
     ),
     (
         "avoid",
@@ -303,7 +309,21 @@ def _clean_obj_phrase(raw: str) -> str:
     cleaned = _strip_trailing_punct(raw)
     # Trim trailing common prepositions/conjunctions
     words = cleaned.split()
-    while words and words[-1].lower() in {"and", "or", "the", "a", "an", "in", "on", "at", "for", "to", "with", "by", "of"}:
+    while words and words[-1].lower() in {
+        "and",
+        "or",
+        "the",
+        "a",
+        "an",
+        "in",
+        "on",
+        "at",
+        "for",
+        "to",
+        "with",
+        "by",
+        "of",
+    }:
         words.pop()
     return " ".join(words)
 
@@ -324,12 +344,7 @@ def extract_dates(text: str, *, base_offset: int = 0) -> list[ExtractedDate]:
             raw = match.group(0)
             if kind == "iso_datetime":
                 normalized = raw
-            elif kind == "iso_date":
-                y, m, d = int(match.group(1)), int(match.group(2)), int(match.group(3))
-                if not (1 <= m <= 12 and 1 <= d <= 31):
-                    continue
-                normalized = f"{y:04d}-{m:02d}-{d:02d}"
-            elif kind == "slash_date":
+            elif kind == "iso_date" or kind == "slash_date":
                 y, m, d = int(match.group(1)), int(match.group(2)), int(match.group(3))
                 if not (1 <= m <= 12 and 1 <= d <= 31):
                     continue
@@ -377,6 +392,44 @@ def _nearest_date_for_span(dates: list[ExtractedDate], start: int, end: int) -> 
         if d.start_offset >= start and d.start_offset - end <= 120:
             return d.normalized
     return None
+
+
+def _add_decision_items(text: str, base_offset: int, bundle: ExtractionBundle) -> None:
+    for match in _DECISION_SENTENCE_RE.finditer(text):
+        actor = _strip_trailing_punct(match.group(1))
+        action = _strip_trailing_punct(match.group(2))
+        if _is_stop_phrase(actor) or not action:
+            continue
+        s, e = match.span()
+        bundle.decisions.append(
+            ExtractedDecision(
+                actor_name=actor,
+                title=action[:120],
+                summary=match.group(0).strip(),
+                status="accepted",
+                quote=match.group(0),
+                start_offset=base_offset + s,
+                end_offset=base_offset + e,
+                confidence=0.75,
+            )
+        )
+    for match in _DECISION_HEADING_RE.finditer(text):
+        title = _strip_trailing_punct(match.group(1))
+        if not title:
+            continue
+        s, e = match.span()
+        bundle.decisions.append(
+            ExtractedDecision(
+                actor_name=None,
+                title=title[:120],
+                summary=match.group(0).strip(),
+                status="accepted",
+                quote=match.group(0),
+                start_offset=base_offset + s,
+                end_offset=base_offset + e,
+                confidence=0.8,
+            )
+        )
 
 
 def extract_with_regex(
@@ -481,41 +534,7 @@ def extract_with_regex(
                     _add_entity(subj, _infer_entity_type(subj), match.group(0), s, e, 0.75)
 
     if "decisions" in passes:
-        for match in _DECISION_SENTENCE_RE.finditer(text):
-            actor = _strip_trailing_punct(match.group(1))
-            action = _strip_trailing_punct(match.group(2))
-            if _is_stop_phrase(actor) or not action:
-                continue
-            s, e = match.span()
-            bundle.decisions.append(
-                ExtractedDecision(
-                    actor_name=actor,
-                    title=action[:120],
-                    summary=match.group(0).strip(),
-                    status="accepted",
-                    quote=match.group(0),
-                    start_offset=base_offset + s,
-                    end_offset=base_offset + e,
-                    confidence=0.75,
-                )
-            )
-        for match in _DECISION_HEADING_RE.finditer(text):
-            title = _strip_trailing_punct(match.group(1))
-            if not title:
-                continue
-            s, e = match.span()
-            bundle.decisions.append(
-                ExtractedDecision(
-                    actor_name=None,
-                    title=title[:120],
-                    summary=match.group(0).strip(),
-                    status="accepted",
-                    quote=match.group(0),
-                    start_offset=base_offset + s,
-                    end_offset=base_offset + e,
-                    confidence=0.8,
-                )
-            )
+        _add_decision_items(text, base_offset, bundle)
 
     bundle.entities = sorted(entity_map.values(), key=lambda ent: (ent.start_offset, ent.name))
     return bundle

@@ -170,9 +170,7 @@ class GraphSettings:
         if max_tier_val is not None:
             max_tier_val = max_tier_val.lower()
             if max_tier_val not in VALID_LEVELS:
-                raise ValueError(
-                    f"Unsupported max_tier {self.max_tier!r}; expected one of: {', '.join(VALID_LEVELS)}"
-                )
+                raise ValueError(f"Unsupported max_tier {self.max_tier!r}; expected one of: {', '.join(VALID_LEVELS)}")
 
         schema_val = str(self.schema_mode).strip().lower()
         if schema_val not in VALID_SCHEMA_MODES:
@@ -252,9 +250,7 @@ class GraphSettings:
             if not (self.tg_token or self.tg_secret):
                 missing.append("TIGERMEM_TG_TOKEN or TIGERMEM_TG_SECRET")
             if missing:
-                raise ValueError(
-                    "TigerGraph store configuration incomplete; missing: " + ", ".join(missing)
-                )
+                raise ValueError("TigerGraph store configuration incomplete; missing: " + ", ".join(missing))
 
     def to_safe_dict(self) -> dict[str, Any]:
         """Serialize settings with credentials redacted."""
@@ -317,10 +313,9 @@ def open_client(settings: GraphSettings, **client_kwargs: Any) -> Any:
     client_cls = _import_store_class("tigermem.client", "TigerMem")
     return client_cls(
         store=store,
-        namespace=settings.namespace,
-        level=settings.level,
+        ns=settings.namespace,
+        preset=settings.level,
         max_tier=settings.max_tier,
-        schema_mode=settings.schema_mode,
         **client_kwargs,
     )
 

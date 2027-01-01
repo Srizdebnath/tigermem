@@ -105,9 +105,7 @@ class DiffTests(unittest.TestCase):
 
         # Async store wrapper.
         store = _InMemoryStore(nodes, edges)
-        async_res = asyncio.run(
-            graph_diff(store, "default", since="2025-03-01T00:00:00Z", limit=2)
-        )
+        async_res = asyncio.run(graph_diff(store, "default", since="2025-03-01T00:00:00Z", limit=2))
         self.assertTrue(async_res.truncated)
 
 

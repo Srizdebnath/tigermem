@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from tigermem._ops import GraphOps
 from tigermem.schema import Schema

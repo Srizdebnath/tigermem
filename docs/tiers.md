@@ -9,7 +9,7 @@ TigerMem organizes expensive or optional behaviors into six **capability ladders
 | `extraction` | `off`, `regex`, `spacy`, `llm` |
 | `resolution` | `exact`, `default`, `fuzzy`, `llm` |
 | `contradiction` | `off`, `warn`, `supersede`, `llm` |
-| `seeds` | `bm25`, `synonyms`, `embeddings` |
+| `seeds` | `bm25`, `synonyms`, `embeddings`, `tigervector` |
 | `traversal` | `bfs`, `dfs`, `ppr` |
 | `rerank` | `off`, `lexical`, `embeddings` |
 
@@ -33,7 +33,7 @@ Setting `max_tier` clamps every capability (including explicit `tier_overrides`)
 | `extraction` | `regex` | `spacy` | `llm` |
 | `resolution` | `exact` | `fuzzy` | `llm` |
 | `contradiction` | `supersede` | `supersede` | `llm` |
-| `seeds` | `bm25` | `synonyms` | `embeddings` |
+| `seeds` | `bm25` | `synonyms` | `tigervector` |
 | `traversal` | `ppr` | `ppr` | `ppr` |
 | `rerank` | `lexical` | `lexical` | `embeddings` |
 

@@ -9,9 +9,10 @@ without adding DDL churn to core SDK writes.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 _GSQL_RESERVED = frozenset(
     {
@@ -280,6 +281,116 @@ def _extract_description(spec: Any) -> str:
     return str(getattr(spec, "description", None) or getattr(spec, "definition", None) or "")
 
 
+def _vertex_ddl_lines(v: ExportedVertexType) -> list[str]:
+    lines: list[str] = []
+    if v.description:
+        lines.append(f"// {v.description}")
+    attrs = [
+        "  PRIMARY_ID node_id STRING",
+        "  ns STRING",
+        "  name STRING",
+        "  aliases LIST<STRING>",
+        "  doc STRING",
+    ]
+    for pname, ptype in sorted(v.properties.items()):
+        if pname in {"node_id", "ns", "name", "aliases", "doc"}:
+            continue
+        attrs.append(f"  {pname} {ptype}")
+    lines.append(f"CREATE VERTEX {v.gsql_name} (")
+    lines.append(",\n".join(attrs))
+    lines.append(') WITH primary_id_as_attribute="true";')
+    lines.append("")
+    return lines
+
+
+def _edge_ddl_lines(e: ExportedEdgeType, *, include_reverse_edges: bool) -> list[str]:
+    lines: list[str] = []
+    if e.description:
+        lines.append(f"// {e.description}")
+    edge_attrs = [
+        "  DISCRIMINATOR (edge_key STRING)",
+        "  ns STRING",
+        "  edge_id STRING",
+        "  revision INT",
+        "  is_current BOOL",
+        "  valid_from STRING",
+        "  valid_to STRING",
+        "  known_at STRING",
+        "  doc STRING",
+    ]
+    reserved_edge_props = {
+        "edge_key",
+        "ns",
+        "edge_id",
+        "revision",
+        "is_current",
+        "valid_from",
+        "valid_to",
+        "known_at",
+        "doc",
+    }
+    for pname, ptype in sorted(e.properties.items()):
+        if pname in reserved_edge_props:
+            continue
+        edge_attrs.append(f"  {pname} {ptype}")
+
+    pairs = [f"FROM {fv}, TO {tv}" for fv in e.from_vertices for tv in e.to_vertices]
+    if len(pairs) == 1:
+        header = f"CREATE DIRECTED EDGE {e.gsql_name} ({pairs[0]},"
+    else:
+        joined_pairs = " | ".join(pairs)
+        header = f"CREATE DIRECTED EDGE {e.gsql_name} ({joined_pairs},"
+
+    lines.append(header)
+    lines.append(",\n".join(edge_attrs))
+    if include_reverse_edges:
+        lines.append(f') WITH REVERSE_EDGE="rev_{e.gsql_name}";')
+    else:
+        lines.append(");")
+    lines.append("")
+    return lines
+
+
+def _vector_ddl(
+    safe_graph: str,
+    vertices_sorted: Sequence[ExportedVertexType],
+    vector_dim: int | None,
+) -> str | None:
+    if vector_dim is None:
+        return None
+    if vector_dim <= 0:
+        raise ValueError("vector_dim must be a positive integer.")
+    vec_lines = [
+        f"// Opt-in TigerVector HNSW index definitions (dimension={vector_dim}).",
+        f"USE GRAPH {safe_graph}",
+        "BEGIN",
+        f"CREATE SCHEMA_CHANGE JOB add_tigermem_vectors FOR GRAPH {safe_graph} {{",
+    ]
+    for v in vertices_sorted:
+        vec_lines.append(
+            f"  ALTER VERTEX {v.gsql_name} ADD EMBEDDING embedding "
+            f'(DIMENSION={vector_dim}, INDEX_TYPE="HNSW", METRIC="COSINE");'
+        )
+    vec_lines.append("}")
+    vec_lines.append("END")
+    vec_lines.append("RUN SCHEMA_CHANGE JOB add_tigermem_vectors;")
+    return "\n".join(vec_lines)
+
+
+def _edge_load_lines(e: ExportedEdgeType) -> list[str]:
+    lines: list[str] = []
+    for fv in e.from_vertices:
+        for tv in e.to_vertices:
+            lines.append(
+                f'  LOAD edges_file TO EDGE {e.gsql_name} VALUES ($"from_id" {fv}, $"to_id" {tv}, '
+                f'$"edge_key", $"ns", $"edge_id", $"revision", $"is_current", '
+                f'$"valid_from", $"valid_to", $"known_at", $"doc") '
+                f'WHERE $"edge_type" == "{e.name}" AND $"from_type" == "{fv}" AND $"to_type" == "{tv}" '
+                f'USING JSON_FILE="true";'
+            )
+    return lines
+
+
 def export_typed_schema(
     tbox: Any,
     *,
@@ -309,18 +420,8 @@ def export_typed_schema(
     safe_job = _sanitize_ident(job_name, prefix="job_")
     data = _as_mapping(tbox)
 
-    raw_entities = (
-        data.get("entity_types")
-        or data.get("entities")
-        or data.get("node_types")
-        or {}
-    )
-    raw_relations = (
-        data.get("relation_types")
-        or data.get("relations")
-        or data.get("edge_types")
-        or {}
-    )
+    raw_entities = data.get("entity_types") or data.get("entities") or data.get("node_types") or {}
+    raw_relations = data.get("relation_types") or data.get("relations") or data.get("edge_types") or {}
 
     entity_map: dict[str, ExportedVertexType] = {}
     if isinstance(raw_entities, Mapping):
@@ -374,16 +475,10 @@ def export_typed_schema(
         from_raw = _extract_endpoints(spec, ("from_types", "from_type", "source", "sources", "domain"), ("*",))
         to_raw = _extract_endpoints(spec, ("to_types", "to_type", "target", "targets", "range"), ("*",))
 
-        from_verts = tuple(
-            all_vertex_names if r == "*" else [resolve_vertex(r)]
-            for r in from_raw
-        )
+        from_verts = tuple(all_vertex_names if r == "*" else [resolve_vertex(r)] for r in from_raw)
         flat_from = tuple(dict.fromkeys(v for group in from_verts for v in group))
 
-        to_verts = tuple(
-            all_vertex_names if r == "*" else [resolve_vertex(r)]
-            for r in to_raw
-        )
+        to_verts = tuple(all_vertex_names if r == "*" else [resolve_vertex(r)] for r in to_raw)
         flat_to = tuple(dict.fromkeys(v for group in to_verts for v in group))
 
         edge_list.append(
@@ -409,95 +504,16 @@ def export_typed_schema(
     ]
 
     for v in vertices_sorted:
-        if v.description:
-            ddl_lines.append(f"// {v.description}")
-        attrs = [
-            "  PRIMARY_ID node_id STRING",
-            "  ns STRING",
-            "  name STRING",
-            "  aliases LIST<STRING>",
-            "  doc STRING",
-        ]
-        for pname, ptype in sorted(v.properties.items()):
-            if pname in {"node_id", "ns", "name", "aliases", "doc"}:
-                continue
-            attrs.append(f"  {pname} {ptype}")
-        ddl_lines.append(f"CREATE VERTEX {v.gsql_name} (")
-        ddl_lines.append(",\n".join(attrs))
-        ddl_lines.append(') WITH primary_id_as_attribute="true";')
-        ddl_lines.append("")
+        ddl_lines.extend(_vertex_ddl_lines(v))
 
     for e in edge_list:
-        if e.description:
-            ddl_lines.append(f"// {e.description}")
-        edge_attrs = [
-            "  DISCRIMINATOR (edge_key STRING)",
-            "  ns STRING",
-            "  edge_id STRING",
-            "  revision INT",
-            "  is_current BOOL",
-            "  valid_from STRING",
-            "  valid_to STRING",
-            "  known_at STRING",
-            "  doc STRING",
-        ]
-        reserved_edge_props = {
-            "edge_key",
-            "ns",
-            "edge_id",
-            "revision",
-            "is_current",
-            "valid_from",
-            "valid_to",
-            "known_at",
-            "doc",
-        }
-        for pname, ptype in sorted(e.properties.items()):
-            if pname in reserved_edge_props:
-                continue
-            edge_attrs.append(f"  {pname} {ptype}")
-
-        pairs: list[str] = []
-        for fv in e.from_vertices:
-            for tv in e.to_vertices:
-                pairs.append(f"FROM {fv}, TO {tv}")
-        if len(pairs) == 1:
-            header = f"CREATE DIRECTED EDGE {e.gsql_name} ({pairs[0]},"
-        else:
-            joined_pairs = " | ".join(pairs)
-            header = f"CREATE DIRECTED EDGE {e.gsql_name} ({joined_pairs},"
-
-        ddl_lines.append(header)
-        ddl_lines.append(",\n".join(edge_attrs))
-        if include_reverse_edges:
-            ddl_lines.append(f') WITH REVERSE_EDGE="rev_{e.gsql_name}";')
-        else:
-            ddl_lines.append(");")
-        ddl_lines.append("")
+        ddl_lines.extend(_edge_ddl_lines(e, include_reverse_edges=include_reverse_edges))
 
     graph_members = [v.gsql_name for v in vertices_sorted] + [e.gsql_name for e in edge_list]
     ddl_lines.append(f"CREATE GRAPH {safe_graph} ({', '.join(graph_members)});")
 
     # Build optional TigerVector DDL.
-    vector_ddl: str | None = None
-    if vector_dim is not None:
-        if vector_dim <= 0:
-            raise ValueError("vector_dim must be a positive integer.")
-        vec_lines = [
-            f"// Opt-in TigerVector HNSW index definitions (dimension={vector_dim}).",
-            f"USE GRAPH {safe_graph}",
-            f"BEGIN",
-            f"CREATE SCHEMA_CHANGE JOB add_tigermem_vectors FOR GRAPH {safe_graph} {{",
-        ]
-        for v in vertices_sorted:
-            vec_lines.append(
-                f'  ALTER VERTEX {v.gsql_name} ADD EMBEDDING embedding '
-                f'(DIMENSION={vector_dim}, INDEX_TYPE="HNSW", METRIC="COSINE");'
-            )
-        vec_lines.append("}")
-        vec_lines.append("END")
-        vec_lines.append("RUN SCHEMA_CHANGE JOB add_tigermem_vectors;")
-        vector_ddl = "\n".join(vec_lines)
+    vector_ddl = _vector_ddl(safe_graph, vertices_sorted, vector_dim)
 
     # Build loading job projection DDL.
     job_lines: list[str] = [
@@ -513,15 +529,7 @@ def export_typed_schema(
             f'WHERE $"entity_type" == "{v.name}" USING JSON_FILE="true";'
         )
     for e in edge_list:
-        for fv in e.from_vertices:
-            for tv in e.to_vertices:
-                job_lines.append(
-                    f'  LOAD edges_file TO EDGE {e.gsql_name} VALUES ($"from_id" {fv}, $"to_id" {tv}, '
-                    f'$"edge_key", $"ns", $"edge_id", $"revision", $"is_current", '
-                    f'$"valid_from", $"valid_to", $"known_at", $"doc") '
-                    f'WHERE $"edge_type" == "{e.name}" AND $"from_type" == "{fv}" AND $"to_type" == "{tv}" '
-                    f'USING JSON_FILE="true";'
-                )
+        job_lines.extend(_edge_load_lines(e))
     job_lines.append("}")
     loading_job_ddl = "\n".join(job_lines)
 

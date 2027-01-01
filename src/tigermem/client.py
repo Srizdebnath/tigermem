@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import threading
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from tigermem._cypher_guard import assert_read_only_cypher
 from tigermem._diff import GraphDiffResult, graph_diff
@@ -14,9 +15,9 @@ from tigermem._ops import GraphOps
 from tigermem.citations import (
     AnswerabilityReport,
     CitationReport,
-    check_answerable as _check_answerable,
-    check_citations as _check_citations,
 )
+from tigermem.citations import check_answerable as _check_answerable
+from tigermem.citations import check_citations as _check_citations
 from tigermem.contradiction import RelationRecord
 from tigermem.extraction.chunking import Chunk
 from tigermem.insert import InsertNamespace
@@ -35,11 +36,11 @@ from tigermem.retrieval import (
     PathResult,
     RetrievalResult,
     SearchHit,
-    neighbors as _neighbors,
-    retrieve as _retrieve,
-    search as _search,
-    shortest_path as _shortest_path,
 )
+from tigermem.retrieval import neighbors as _neighbors
+from tigermem.retrieval import retrieve as _retrieve
+from tigermem.retrieval import search as _search
+from tigermem.retrieval import shortest_path as _shortest_path
 from tigermem.schema import Schema, load_schema, save_schema
 from tigermem.tiers import PRESETS, clamp, require_level
 
@@ -118,11 +119,17 @@ class _GraphStoreInsertBackend:
         # Ensure endpoint nodes exist for stores with edge FK constraints.
         if not await self._store.node_exists(self._ns, "Entity", from_id):
             await self._store.upsert_node(
-                self._ns, "Entity", from_id, {"id": from_id, "type": "Entity", "name": from_id, "created_at": now, "updated_at": now}
+                self._ns,
+                "Entity",
+                from_id,
+                {"id": from_id, "type": "Entity", "name": from_id, "created_at": now, "updated_at": now},
             )
         if not await self._store.node_exists(self._ns, "Entity", to_id):
             await self._store.upsert_node(
-                self._ns, "Entity", to_id, {"id": to_id, "type": "Entity", "name": to_id, "created_at": now, "updated_at": now}
+                self._ns,
+                "Entity",
+                to_id,
+                {"id": to_id, "type": "Entity", "name": to_id, "created_at": now, "updated_at": now},
             )
         versions = await self._store.list_edge_versions(self._ns, rid)
         next_rev = (max(int(v["revision"]) for v in versions) + 1) if versions else 1
@@ -373,9 +380,7 @@ class TigerMem:
     ) -> list[dict[str, Any]]:
         """Execute a validated read-only Cypher query against the underlying store."""
         safe_query = assert_read_only_cypher(query)
-        rows = await self._store.run_cypher(
-            safe_query, dict(params or {}), timeout=timeout, max_rows=max_rows
-        )
+        rows = await self._store.run_cypher(safe_query, dict(params or {}), timeout=timeout, max_rows=max_rows)
         return list(rows)[:max_rows]
 
     async def retrieve(self, query: str, **kwargs: Any) -> RetrievalResult:
@@ -519,9 +524,7 @@ class SyncTigerMem:
         timeout: float = 30.0,
         max_rows: int = 1000,
     ) -> list[dict[str, Any]]:
-        return self._run(
-            self._client.run_cypher(query, params, timeout=timeout, max_rows=max_rows)
-        )
+        return self._run(self._client.run_cypher(query, params, timeout=timeout, max_rows=max_rows))
 
     def retrieve(self, query: str, **kwargs: Any) -> RetrievalResult:
         return self._run(self._client.retrieve(query, **kwargs))

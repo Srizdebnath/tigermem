@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { VERSION } from "../src/index.js";
 import {
+  type Entity,
+  type InsertResult,
   LLM_CONCURRENCY,
   LLM_MAX_RETRIES,
   LLM_MAX_TOKENS,
   LLM_TIMEOUT,
-  type Entity,
-  type InsertResult,
   type Preference,
   type Relation,
   type RetrievalResult,
-} from "../src/models.ts";
-import { STORE_METHODS } from "../src/protocols.ts";
-import { VERSION } from "../src/index.ts";
+} from "../src/models.js";
+import { STORE_METHODS } from "../src/protocols.js";
 
 describe("models & protocols", () => {
   it("exports version and LLM defaults", () => {

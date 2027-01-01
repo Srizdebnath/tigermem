@@ -37,9 +37,9 @@ from tigermem.extraction.spacy_extractor import (
 )
 
 __all__ = [
-    "Chunk",
     "DEFAULT_PASSES",
     "DEFAULT_PROMPTS",
+    "Chunk",
     "ExtractedDate",
     "ExtractedDecision",
     "ExtractedEntity",

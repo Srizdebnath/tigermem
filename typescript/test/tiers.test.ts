@@ -1,12 +1,27 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ValidationError } from "../src/errors.ts";
-import { CEILINGS, LADDERS, LEVELS, PRESETS, clamp, requireLevel, requireTier } from "../src/tiers.ts";
+import { ValidationError } from "../src/errors.js";
+import {
+  CEILINGS,
+  LADDERS,
+  LEVELS,
+  PRESETS,
+  clamp,
+  requireLevel,
+  requireTier,
+} from "../src/tiers.js";
 
 describe("tiers", () => {
   it("defines complete tier tables matching Python", () => {
     assert.deepEqual(LEVELS, ["light", "balanced", "max"]);
-    const caps = ["extraction", "resolution", "contradiction", "seeds", "traversal", "rerank"] as const;
+    const caps = [
+      "extraction",
+      "resolution",
+      "contradiction",
+      "seeds",
+      "traversal",
+      "rerank",
+    ] as const;
     for (const level of LEVELS) {
       for (const cap of caps) {
         assert.ok(LADDERS[cap].includes(PRESETS[level][cap]));

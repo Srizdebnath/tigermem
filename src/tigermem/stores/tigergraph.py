@@ -14,8 +14,9 @@ Key properties:
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Iterable, Mapping, Sequence
+from typing import Any
 
 from tigermem.stores._docrows import (
     StoreError,
@@ -802,7 +803,11 @@ class TigerGraphStore:
             timeout=timeout,
         )
         results = resp.get("results")
-        rows = [r if isinstance(r, dict) else {"value": r} for r in results] if isinstance(results, list) else ([results] if isinstance(results, dict) else [])
+        rows = (
+            [r if isinstance(r, dict) else {"value": r} for r in results]
+            if isinstance(results, list)
+            else ([results] if isinstance(results, dict) else [])
+        )
         return rows[: max(0, int(max_rows))]
 
     # ------------------------------------------------------------------
@@ -858,10 +863,7 @@ class TigerGraphStore:
                 )
 
         for chunk in _chunked(items, self._batch_size):
-            vertices = {
-                node_pk(ns, item_label, node_id): {attr: {"value": vec}}
-                for item_label, node_id, vec in chunk
-            }
+            vertices = {node_pk(ns, item_label, node_id): {attr: {"value": vec}} for item_label, node_id, vec in chunk}
             try:
                 await asyncio.to_thread(
                     self._http.upsert_graph,
@@ -875,7 +877,7 @@ class TigerGraphStore:
                         f"TigerVector embedding attribute {attr!r} is not configured on TMNode.",
                         code="tigervector_not_configured",
                         hint=(
-                            f'Run ALTER GRAPH to add EMBEDDING {attr} '
+                            f"Run ALTER GRAPH to add EMBEDDING {attr} "
                             '(DIMENSION=..., INDEX_TYPE="HNSW", METRIC="COSINE") to TMNode.'
                         ),
                     ) from None

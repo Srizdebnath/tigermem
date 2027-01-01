@@ -69,9 +69,7 @@ def assert_read_only_cypher(query: str) -> None:
     match = _MUTATING_CYPHER_RE.search(stripped)
     if match:
         clause = match.group(1).upper()
-        raise _ReadOnlyQueryError(
-            f"Read-only query guard rejected mutating clause: {clause}"
-        )
+        raise _ReadOnlyQueryError(f"Read-only query guard rejected mutating clause: {clause}")
 
 
 class SessionHintTracker:
@@ -402,7 +400,7 @@ def build_fastmcp_server(
 ) -> Any:
     """Optional adapter wrapping ``MCPServer`` using the ``mcp`` SDK when installed."""
     mcp_mod = importlib.import_module("mcp.server.fastmcp")
-    fastmcp_cls = getattr(mcp_mod, "FastMCP")
+    fastmcp_cls = mcp_mod.FastMCP
     fast_server = fastmcp_cls(SERVER_NAME)
     core = MCPServer(settings=settings, include_write=include_write, client=client)
 

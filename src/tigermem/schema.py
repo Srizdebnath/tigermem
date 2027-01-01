@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal
 
 from tigermem.errors import ConflictError, ValidationError
 from tigermem.protocols import GraphPrimitives
@@ -113,10 +114,7 @@ class EntityTypeSpec:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> EntityTypeSpec:
         props_raw = data.get("properties") or {}
-        props = {
-            k: PropertySpec.from_dict({**v, "name": v.get("name", k)})
-            for k, v in props_raw.items()
-        }
+        props = {k: PropertySpec.from_dict({**v, "name": v.get("name", k)}) for k, v in props_raw.items()}
         return cls(
             name=str(data["name"]),
             description=data.get("description"),
@@ -168,10 +166,7 @@ class RelationTypeSpec:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RelationTypeSpec:
         props_raw = data.get("properties") or {}
-        props = {
-            k: PropertySpec.from_dict({**v, "name": v.get("name", k)})
-            for k, v in props_raw.items()
-        }
+        props = {k: PropertySpec.from_dict({**v, "name": v.get("name", k)}) for k, v in props_raw.items()}
         return cls(
             name=str(data["name"]),
             description=data.get("description"),
@@ -621,12 +616,10 @@ class Schema:
             allow_unknown_types=bool(data.get("allow_unknown_types", True)),
             metadata=dict(data.get("metadata") or {}),
             entity_types={
-                k: EntityTypeSpec.from_dict({**v, "name": v.get("name", k)})
-                for k, v in entities_raw.items()
+                k: EntityTypeSpec.from_dict({**v, "name": v.get("name", k)}) for k, v in entities_raw.items()
             },
             relation_types={
-                k: RelationTypeSpec.from_dict({**v, "name": v.get("name", k)})
-                for k, v in relations_raw.items()
+                k: RelationTypeSpec.from_dict({**v, "name": v.get("name", k)}) for k, v in relations_raw.items()
             },
         )
 
@@ -772,13 +765,13 @@ async def save_schema(store: GraphPrimitives, ns: str, schema: Schema) -> Schema
 
 
 __all__ = [
+    "SCHEMA_NODE_ID",
+    "SCHEMA_NODE_LABEL",
     "EntityTypeSpec",
     "ForeignKeySpec",
     "PropertySpec",
     "PropertyType",
     "RelationTypeSpec",
-    "SCHEMA_NODE_ID",
-    "SCHEMA_NODE_LABEL",
     "Schema",
     "SchemaViolation",
     "TableColumnSpec",

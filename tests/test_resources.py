@@ -6,7 +6,6 @@ import asyncio
 import unittest
 
 from test_ops import InMemoryGraphStore
-
 from tigermem.client import SyncTigerMem, TigerMem
 from tigermem.errors import ValidationError
 

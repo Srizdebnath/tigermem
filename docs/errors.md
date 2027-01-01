@@ -20,7 +20,8 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 
 ### Validation, Schema & Input
 
-- `invalid_argument` — Argument or option has an invalid value/type/range.
+- `invalid_argument` / `invalid_input` / `validation_error` — Argument, option, or input field has an invalid value, type, or range.
+- `value_below_min` / `value_above_max` — Numeric value violates a declared schema minimum or maximum.
 - `unknown_key` — Unrecognized key or option passed to a call.
 - `credential_in_project` — Raw credential detected in a project config file.
 - `invalid_setting` — Missing or invalid `TIGERMEM_*` setting or flag.
@@ -28,6 +29,8 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 - `embedder_required` — `embeddings` seeds or rerank tier requires an embedder.
 - `schema_required` — Strict schema mode or export requires an active schema.
 - `schema_violation` — Write breaks the strict TBox schema.
+- `unknown_entity_type` / `unknown_relation_type` / `unknown_property` — Type or property is not declared in the active TBox schema.
+- `unsupported_language` / `unsupported_citation` — Requested code language or citation is not supported.
 - `schema_outdated` — Attempted to overwrite a newer stored schema with an older version.
 - `immutable_identity` — Attempted to mutate an ID-bearing field (use `entities.retype` for type changes).
 - `external_id_conflict` — Conflicting external IDs for the same entity.
@@ -41,6 +44,7 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 ### State & Lifecycle
 
 - `not_found` — Requested object ID was not found in the active namespace.
+- `entity_not_found` / `relation_not_found` / `preference_not_found` / `decision_not_found` — Typed not-found code carrying the missing object kind.
 - `already_exists` — Object ID or renamed property key already exists.
 - `relation_certified` — Operation blocked by a human-certified relation.
 - `relation_invalidated` — Relation was superseded or retired.
@@ -61,6 +65,8 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 - `cypher_run_limit` — Raw Cypher query hit `timeout` or `max_rows`.
 - `scan_too_large` — Duplicate scan exceeded `max_comparisons`.
 - `delete_limit` — Prune exceeded `max_delete`.
+- `write_disabled` — Writes are disabled for this store or session.
+- `unsupported_operation` — Operation is not supported by the configured store or mode.
 - `missing_package` / `outdated_package` — Optional dependency missing or too old.
 
 ### Extraction & LLM
@@ -69,6 +75,7 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 - `llm_rate_limited` *(retryable)* — Provider rate-limited or overloaded.
 - `llm_auth_failed` — Missing or rejected LLM API key.
 - `llm_model_not_found` — Unknown model name for provider.
+- `llm_unavailable` — Configured LLM provider or model is unavailable.
 - `invalid_llm_output` — Output failed schema validation or hit `max_tokens`.
 
 ### Storage & TigerGraph Savanna
@@ -91,6 +98,8 @@ Every `TigerMemError` carries a stable `code`, optional `field`, `retryable` fla
 - `graph_unavailable` — Graph is unregistered, paused, or inaccessible to the token.
 - `write_too_large` — Payload exceeds backend write limit.
 - `write_conflict` — Concurrent write conflict after retries exhausted.
+- `store_error` / `transient_error` — Generic backend error / transient backend failure safe to retry.
+- `tigervector_not_configured` — `tigervector` seed tier used without TigerVector configured on the graph.
 - `store_busy` — Server timed out or was too busy.
 - `connection_lost` — Connection dropped mid-call; safe to retry idempotent writes.
 - `internal_error` — Unexpected unmapped error.

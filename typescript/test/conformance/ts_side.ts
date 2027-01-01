@@ -2,16 +2,16 @@
  * TypeScript side of the Phase 5 byte-for-byte Py/TS conformance suite.
  */
 
-import { checkAnswerableFromData, checkCitations } from "../../src/citations.ts";
-import { graphDiffFromData } from "../../src/diff.ts";
+import { checkAnswerableFromData, checkCitations } from "../../src/citations.js";
+import { graphDiffFromData } from "../../src/diff.js";
 import {
   neighborsFromData,
   retrieveFromData,
   round6,
   searchFromData,
   shortestPathFromData,
-} from "../../src/retrieval.ts";
-import type { GraphEdge, GraphNode } from "../../src/retrieval.ts";
+} from "../../src/retrieval.js";
+import type { GraphEdge, GraphNode } from "../../src/retrieval.js";
 
 const NODES: GraphNode[] = [
   { id: "person:alice", type: "Person", name: "Alice", created_at: "2025-01-01T00:00:00Z" },

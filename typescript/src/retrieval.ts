@@ -3,7 +3,7 @@
  * Parity target: src/tigermem/retrieval.py
  */
 
-import { ValidationError } from "./errors.ts";
+import { ValidationError } from "./errors.js";
 
 export const DEFAULT_SKIP_HUBS = 50;
 export const DEFAULT_BM25_K1 = 1.5;
@@ -90,16 +90,13 @@ export interface SchemaLike {
 }
 
 export interface GraphStoreLike {
-  matchNodes?(ns: string, opts?: { label?: string | null } | string | null): GraphNode[] | Promise<GraphNode[]>;
+  matchNodes?(
+    ns: string,
+    opts?: { label?: string | null } | string | null,
+  ): GraphNode[] | Promise<GraphNode[]>;
   match_nodes?(ns: string, label?: string | null): GraphNode[] | Promise<GraphNode[]>;
-  matchEdges?(
-    ns: string,
-    opts?: { currentOnly?: boolean },
-  ): GraphEdge[] | Promise<GraphEdge[]>;
-  match_edges?(
-    ns: string,
-    opts?: { current_only?: boolean },
-  ): GraphEdge[] | Promise<GraphEdge[]>;
+  matchEdges?(ns: string, opts?: { currentOnly?: boolean }): GraphEdge[] | Promise<GraphEdge[]>;
+  match_edges?(ns: string, opts?: { current_only?: boolean }): GraphEdge[] | Promise<GraphEdge[]>;
   vectorSearch?(
     ns: string,
     queryVec: readonly number[],
@@ -110,7 +107,9 @@ export interface GraphStoreLike {
       currentOnly?: boolean;
       edgeTypes?: string[];
     },
-  ): Array<{ node_id?: string; id?: string; score?: number }> | Promise<Array<{ node_id?: string; id?: string; score?: number }>>;
+  ):
+    | Array<{ node_id?: string; id?: string; score?: number }>
+    | Promise<Array<{ node_id?: string; id?: string; score?: number }>>;
 }
 
 export interface ScoreParts {
@@ -230,7 +229,7 @@ export function parseTimestampMs(value: TimestampInput): number | null {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) {
     const ms = value.getTime();
-    if (Number.isNaN(ms)) throw new Error(`Invalid Date timestamp`);
+    if (Number.isNaN(ms)) throw new Error("Invalid Date timestamp");
     return Math.trunc(ms);
   }
   if (typeof value === "number") {
@@ -256,9 +255,11 @@ function cosineSimilarity(a: number[], b: number[]): number {
   let normA = 0;
   let normB = 0;
   for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    normA += a[i] * a[i];
-    normB += b[i] * b[i];
+    const ai = a[i] ?? 0;
+    const bi = b[i] ?? 0;
+    dot += ai * bi;
+    normA += ai * ai;
+    normB += bi * bi;
   }
   const denom = Math.sqrt(normA) * Math.sqrt(normB);
   return denom === 0 ? 0 : dot / denom;
@@ -311,8 +312,8 @@ export function bm25Scores(
 
   const scores: number[] = [];
   for (let i = 0; i < nDocs; i++) {
-    const tf = docTfs[i];
-    const dl = docsTokens[i].length;
+    const tf = docTfs[i] ?? new Map<string, number>();
+    const dl = docsTokens[i]?.length ?? 0;
     let score = 0;
     for (const tok of uniqueQuery) {
       const freq = tf.get(tok) ?? 0;
@@ -379,7 +380,15 @@ function extractNodeType(node: GraphNode): string {
 
 function extractNodeText(node: GraphNode): string {
   const parts: string[] = [];
-  for (const key of ["name", "title", "text", "summary", "quote", "content", "rationale"] as const) {
+  for (const key of [
+    "name",
+    "title",
+    "text",
+    "summary",
+    "quote",
+    "content",
+    "rationale",
+  ] as const) {
     const val = node[key];
     if (typeof val === "string" && val.trim()) {
       parts.push(val.trim());
@@ -393,11 +402,7 @@ function extractNodeText(node: GraphNode): string {
   if (node.properties && typeof node.properties === "object") {
     for (const k of Object.keys(node.properties).sort(cmpStr)) {
       const v = node.properties[k];
-      if (
-        typeof v === "string" ||
-        typeof v === "number" ||
-        typeof v === "boolean"
-      ) {
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
         parts.push(`${k} ${v}`);
       }
     }
@@ -460,11 +465,7 @@ function edgeText(edge: GraphEdge, nodeMap: Map<string, GraphNode>): string {
   if (edge.properties && typeof edge.properties === "object") {
     for (const k of Object.keys(edge.properties).sort(cmpStr)) {
       const v = edge.properties[k];
-      if (
-        typeof v === "string" ||
-        typeof v === "number" ||
-        typeof v === "boolean"
-      ) {
+      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
         parts.push(`${k}=${v}`);
       }
     }
@@ -508,8 +509,8 @@ export function isEdgeVisible(
     validToMs?: number | null;
     validMode?: ValidMode;
     includeInvalidated?: boolean;
-    relationTypes?: string[];
-    sourceIds?: string[];
+    relationTypes?: string[] | undefined;
+    sourceIds?: string[] | undefined;
   } = {},
 ): boolean {
   const validMode = opts.validMode ?? "overlaps";
@@ -602,9 +603,7 @@ function dedupeCurrentEdges(
   return [...sorted, ...noId];
 }
 
-export function buildAdjacency(
-  edges: GraphEdge[],
-): Map<string, Array<[string, GraphEdge]>> {
+export function buildAdjacency(edges: GraphEdge[]): Map<string, Array<[string, GraphEdge]>> {
   const adj = new Map<string, Array<[string, GraphEdge]>>();
   for (const edge of edges) {
     const u = edgeFrom(edge);
@@ -662,7 +661,9 @@ function traverseBfs(
 
   let head = 0;
   while (head < queue.length && depths.size <= maxNodes) {
-    const [curr, depth] = queue[head++];
+    const next = queue[head++];
+    if (!next) break;
+    const [curr, depth] = next;
     if (depth >= maxDepth) continue;
     const nbrs = adj.get(curr) ?? [];
     if (skipHubs > 0 && nbrs.length >= skipHubs) {
@@ -712,7 +713,9 @@ function traverseDfs(
     .map((nid) => [nid, 0]);
 
   while (stack.length > 0 && depths.size <= maxNodes) {
-    const [curr, depth] = stack.pop()!;
+    const entry = stack.pop();
+    if (!entry) break;
+    const [curr, depth] = entry;
     if (depth >= maxDepth) continue;
     const nbrs = adj.get(curr) ?? [];
     if (skipHubs > 0 && nbrs.length >= skipHubs) {
@@ -720,7 +723,9 @@ function traverseDfs(
       continue;
     }
     for (let i = nbrs.length - 1; i >= 0; i--) {
-      const [nxt] = nbrs[i];
+      const nbr = nbrs[i];
+      if (!nbr) continue;
+      const [nxt] = nbr;
       if (!depths.has(nxt)) {
         if (depths.size >= maxNodes) break;
         depths.set(nxt, depth + 1);
@@ -796,7 +801,10 @@ function traversePpr(
     }
     if (dangling > 0) {
       for (const n of nodes) {
-        nextRank.set(n, (nextRank.get(n) ?? 0) + damping * dangling * (personalization.get(n) ?? 0));
+        nextRank.set(
+          n,
+          (nextRank.get(n) ?? 0) + damping * dangling * (personalization.get(n) ?? 0),
+        );
       }
     }
     rank = nextRank;
@@ -833,23 +841,29 @@ function applyDiversity(items: RetrievalItem[], diversity: number): RetrievalIte
     let bestPenalty = 0;
     for (let i = 0; i < remaining.length; i++) {
       const cand = remaining[i];
+      if (!cand) continue;
       let penalty = 0;
       if (selected.length > 0) {
         let maxSim = 0;
         for (const prev of selected) {
-          const sim = jaccardTokens(tokensMap.get(cand.id)!, tokensMap.get(prev.id)!);
+          const sim = jaccardTokens(tokensMap.get(cand.id) ?? [], tokensMap.get(prev.id) ?? []);
           if (sim > maxSim) maxSim = sim;
         }
         penalty = alpha * maxSim * Math.abs(cand.score);
       }
       const eff = cand.score - penalty;
-      if (eff > bestEff || (eff === bestEff && cmpStr(cand.id, remaining[bestIdx].id) < 0)) {
+      const bestSoFar = remaining[bestIdx];
+      if (
+        eff > bestEff ||
+        (eff === bestEff && bestSoFar !== undefined && cmpStr(cand.id, bestSoFar.id) < 0)
+      ) {
         bestEff = eff;
         bestIdx = i;
         bestPenalty = penalty;
       }
     }
     const chosen = remaining.splice(bestIdx, 1)[0];
+    if (!chosen) break;
     const newScore = chosen.score - bestPenalty;
     const newParts = chosen.score_parts
       ? {
@@ -982,7 +996,10 @@ function buildRetrieval(
     seeds === "synonyms" ? expandQuerySynonyms(baseQueryTokens, synMap) : baseQueryTokens;
 
   const sortedNodeIds = Array.from(nodeMap.keys()).sort(cmpStr);
-  const nodeDocsTokens = sortedNodeIds.map((nid) => tokenize(extractNodeText(nodeMap.get(nid)!)));
+  const nodeDocsTokens = sortedNodeIds.map((nid) => {
+    const node = nodeMap.get(nid);
+    return node ? tokenize(extractNodeText(node)) : [];
+  });
 
   const seedScoresAll = new Map<string, number>();
   if (seeds === "tigervector") {
@@ -1008,13 +1025,16 @@ function buildRetrieval(
   } else {
     const raw = bm25Scores(effectiveQueryTokens, nodeDocsTokens);
     for (let i = 0; i < sortedNodeIds.length; i++) {
-      if (raw[i] > 0) seedScoresAll.set(sortedNodeIds[i], raw[i]);
+      const nid = sortedNodeIds[i];
+      const sc = raw[i] ?? 0;
+      if (nid !== undefined && sc > 0) seedScoresAll.set(nid, sc);
     }
   }
 
   const seedScores = new Map<string, number>();
   for (const [nid, sc] of seedScoresAll.entries()) {
-    const node = nodeMap.get(nid)!;
+    const node = nodeMap.get(nid);
+    if (!node) continue;
     if (allowedSources && isPassageNode(node) && typeof node.source_id === "string") {
       if (!allowedSources.has(node.source_id)) continue;
     }
@@ -1036,7 +1056,11 @@ function buildRetrieval(
   for (const nid of Array.from(reachableSet).sort(cmpStr)) {
     const node = nodeMap.get(nid);
     if (!node || !isPassageNode(node)) continue;
-    if (allowedSources && typeof node.source_id === "string" && !allowedSources.has(node.source_id)) {
+    if (
+      allowedSources &&
+      typeof node.source_id === "string" &&
+      !allowedSources.has(node.source_id)
+    ) {
       continue;
     }
     const text = String(node.text ?? extractNodeText(node)).trim();
@@ -1142,7 +1166,7 @@ function buildRetrieval(
       allCandidates.map((item) => tokenize(item.text)),
     );
     const updated = allCandidates.map((item, idx) => {
-      const rr = rrVals[idx];
+      const rr = rrVals[idx] ?? 0;
       const rec = item.score_parts?.recency_factor ?? 1;
       const newScore = rec === 1 ? item.score + rr : item.score + rr * rec;
       return {
@@ -1164,9 +1188,7 @@ function buildRetrieval(
   } else if (rerank === "embeddings" && queryEmbedding && allCandidates.length > 0) {
     const updated = allCandidates.map((item) => {
       const vec =
-        item.kind === "source"
-          ? nodeEmbeddings?.get(item.id)
-          : edgeEmbeddings?.get(item.id);
+        item.kind === "source" ? nodeEmbeddings?.get(item.id) : edgeEmbeddings?.get(item.id);
       const rr = vec ? Math.max(0, cosineSimilarity(queryEmbedding, vec)) : 0;
       const rec = item.score_parts?.recency_factor ?? 1;
       const newScore = item.score + rr * rec;
@@ -1233,8 +1255,10 @@ function buildRetrieval(
     result.subgraph = {
       nodes: Array.from(reachableSet)
         .sort(cmpStr)
-        .map((nid) => nodeMap.get(nid)!)
-        .filter(Boolean),
+        .flatMap((nid) => {
+          const node = nodeMap.get(nid);
+          return node ? [node] : [];
+        }),
       edges: visibleEdges.filter(
         (e) => reachableSet.has(edgeFrom(e)) && reachableSet.has(edgeTo(e)),
       ),
@@ -1272,21 +1296,28 @@ export function retrieveFromData(
       if (nid) nodeMap.set(nid, n);
     }
     const nodeIds = Array.from(nodeMap.keys()).sort(cmpStr);
-    const nodeTexts = nodeIds.map((nid) => extractNodeText(nodeMap.get(nid)!));
+    const nodeTexts = nodeIds.flatMap((nid) => {
+      const node = nodeMap.get(nid);
+      return node ? [extractNodeText(node)] : [];
+    });
     const edgeKeys = edges.map((e) => `${edgeId(e)}#${Number(e.revision ?? 1)}`);
     const edgeTexts = edges.map((e) => edgeText(e, nodeMap));
     const vectors = opts.embedder.embed([query, ...nodeTexts, ...edgeTexts]);
     if (vectors instanceof Promise) {
       throw new Error("Async embedder passed to sync retrieveFromData; use retrieve()");
     }
-    queryVec = vectors[0];
+    queryVec = vectors[0] ?? null;
     nodeVecs = new Map();
     for (let i = 0; i < nodeIds.length; i++) {
-      nodeVecs.set(nodeIds[i], vectors[1 + i]);
+      const nid = nodeIds[i];
+      const vec = vectors[1 + i];
+      if (nid !== undefined && vec !== undefined) nodeVecs.set(nid, vec);
     }
     edgeVecs = new Map();
     for (let i = 0; i < edgeKeys.length; i++) {
-      edgeVecs.set(edgeKeys[i], vectors[1 + nodeIds.length + i]);
+      const key = edgeKeys[i];
+      const vec = vectors[1 + nodeIds.length + i];
+      if (key !== undefined && vec !== undefined) edgeVecs.set(key, vec);
     }
   }
 
@@ -1350,13 +1381,14 @@ export async function retrieve(
       });
     }
     const qVectors = await opts.embedder.embed([query]);
-    queryVec = qVectors[0];
-    const tvRows = await store.vectorSearch(ns, queryVec, {
+    const qVec = qVectors[0] ?? [];
+    queryVec = qVec;
+    const tvRows = await store.vectorSearch(ns, qVec, {
       topK: opts.maxNodes ?? 100,
       expandDepth: opts.depth ?? 2,
       maxNeighbors: opts.maxNodes ?? 100,
       currentOnly: !(opts.includeInvalidated ?? false),
-      edgeTypes: opts.relationTypes ? [...opts.relationTypes] : undefined,
+      ...(opts.relationTypes ? { edgeTypes: [...opts.relationTypes] } : {}),
     });
     seedScoresOverride = new Map();
     for (const row of tvRows ?? []) {
@@ -1377,22 +1409,38 @@ export async function retrieve(
       if (nid) nodeMap.set(nid, n);
     }
     const nodeIds = Array.from(nodeMap.keys()).sort(cmpStr);
-    const nodeTexts = nodeIds.map((nid) => extractNodeText(nodeMap.get(nid)!));
+    const nodeTexts = nodeIds.flatMap((nid) => {
+      const node = nodeMap.get(nid);
+      return node ? [extractNodeText(node)] : [];
+    });
     const edgeKeys = edges.map((e) => `${edgeId(e)}#${Number(e.revision ?? 1)}`);
     const edgeTexts = edges.map((e) => edgeText(e, nodeMap));
     const vectors = await opts.embedder.embed([query, ...nodeTexts, ...edgeTexts]);
-    queryVec = vectors[0];
+    queryVec = vectors[0] ?? null;
     nodeVecs = new Map();
     for (let i = 0; i < nodeIds.length; i++) {
-      nodeVecs.set(nodeIds[i], vectors[1 + i]);
+      const nid = nodeIds[i];
+      const vec = vectors[1 + i];
+      if (nid !== undefined && vec !== undefined) nodeVecs.set(nid, vec);
     }
     edgeVecs = new Map();
     for (let i = 0; i < edgeKeys.length; i++) {
-      edgeVecs.set(edgeKeys[i], vectors[1 + nodeIds.length + i]);
+      const key = edgeKeys[i];
+      const vec = vectors[1 + nodeIds.length + i];
+      if (key !== undefined && vec !== undefined) edgeVecs.set(key, vec);
     }
   }
 
-  return buildRetrieval(query, nodes, edges, opts, queryVec, nodeVecs, edgeVecs, seedScoresOverride);
+  return buildRetrieval(
+    query,
+    nodes,
+    edges,
+    opts,
+    queryVec,
+    nodeVecs,
+    edgeVecs,
+    seedScoresOverride,
+  );
 }
 
 export function searchFromData(
@@ -1427,16 +1475,15 @@ export function searchFromData(
 
   const hits: SearchHit[] = [];
   for (let i = 0; i < candidates.length; i++) {
-    if (scores[i] <= 0) continue;
+    const score = scores[i] ?? 0;
+    if (score <= 0) continue;
     const node = candidates[i];
+    if (!node) continue;
     const meta: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(node)) {
       if (
         k !== "properties" &&
-        (typeof v === "string" ||
-          typeof v === "number" ||
-          typeof v === "boolean" ||
-          v === null)
+        (typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v === null)
       ) {
         meta[k] = v;
       }
@@ -1446,7 +1493,7 @@ export function searchFromData(
       kind: isPassageNode(node) ? "passage" : "entity",
       type: extractNodeType(node),
       text: extractNodeText(node),
-      score: round6(scores[i]),
+      score: round6(score),
       metadata: meta,
     });
   }
@@ -1499,7 +1546,11 @@ export function neighborsFromData(
         edge: { ...edge },
       });
     }
-    if ((direction === "both" || direction === "in") && v === entityId && (u !== v || direction === "in")) {
+    if (
+      (direction === "both" || direction === "in") &&
+      v === entityId &&
+      (u !== v || direction === "in")
+    ) {
       entries.push({
         entity_id: u,
         direction: "in",
@@ -1560,6 +1611,7 @@ export function shortestPathFromData(
   let head = 0;
   while (head < queue.length) {
     const item = queue[head++];
+    if (!item) break;
     if (item.edges.length >= maxDepth) continue;
     for (const [nxt, edge] of adj.get(item.curr) ?? []) {
       if (visited.has(nxt)) continue;

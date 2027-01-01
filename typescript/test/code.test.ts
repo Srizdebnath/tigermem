@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { atCommit, codeEndpoints, codeImpact, codeUnused, indexCode } from "../src/code/graph.ts";
-import { CodeParseError, parseFile, supportedLanguages } from "../src/code/parser.ts";
-import { loadScipIndex, loadScipJson, loadScipProtobuf } from "../src/code/scip.ts";
-import { exportTypedSchema, mapPropertyType } from "../src/exportTgSchema.ts";
-import { contentHash, normalizeText, PathContainmentError, resolveWithinWorkspace, syncFolder } from "../src/sync.ts";
+import { atCommit, codeEndpoints, codeImpact, codeUnused, indexCode } from "../src/code/graph.js";
+import { CodeParseError, parseFile, supportedLanguages } from "../src/code/parser.js";
+import { loadScipIndex, loadScipJson, loadScipProtobuf } from "../src/code/scip.js";
+import { exportTypedSchema, mapPropertyType } from "../src/exportTgSchema.js";
+import {
+  PathContainmentError,
+  contentHash,
+  normalizeText,
+  resolveWithinWorkspace,
+  syncFolder,
+} from "../src/sync.js";
 
 test("sync: content hash ignores CRLF and leading BOM (matches Python blake2b-96)", () => {
   const a = "\ufeffHello\r\nWorld\r\n";
@@ -110,7 +116,11 @@ test("exportTgSchema: emits typed DDL, reverse edges, TigerVector DDL, and loadi
         select: { properties: { score: "float" } },
       },
       relation_types: {
-        works_with: { from_types: ["person"], to_types: ["person"], properties: { since: "datetime" } },
+        works_with: {
+          from_types: ["person"],
+          to_types: ["person"],
+          properties: { since: "datetime" },
+        },
       },
     },
     { graphName: "AcmeGraph", vectorDim: 1536 },
@@ -181,7 +191,13 @@ test("code: 18 languages, TS parsing, impact, unused, endpoints, GSQL fallback, 
         assert.equal(name, "tm_impact");
         return {
           impacted: [
-            { node_id: "sym:core.ts::dbQuery", label: "CodeSymbol", depth: 2, via_edge_type: "CALLS", via_from: "sym:service.ts::loadUser" },
+            {
+              node_id: "sym:core.ts::dbQuery",
+              label: "CodeSymbol",
+              depth: 2,
+              via_edge_type: "CALLS",
+              via_from: "sym:service.ts::loadUser",
+            },
           ],
         };
       },
@@ -209,12 +225,16 @@ test("code: 18 languages, TS parsing, impact, unused, endpoints, GSQL fallback, 
             relative_path: "a.ts",
             language: "typescript",
             symbols: [{ symbol: "scip-ts npm pkg 1.0 a.ts/Foo#", kind: 7 }],
-            occurrences: [{ symbol: "scip-ts npm pkg 1.0 a.ts/Foo#", range: [0, 0, 3], symbol_roles: 1 }],
+            occurrences: [
+              { symbol: "scip-ts npm pkg 1.0 a.ts/Foo#", range: [0, 0, 3], symbol_roles: 1 },
+            ],
           },
           {
             relative_path: "b.ts",
             language: "typescript",
-            occurrences: [{ symbol: "scip-ts npm pkg 1.0 a.ts/Foo#", range: [2, 0, 3], symbol_roles: 8 }],
+            occurrences: [
+              { symbol: "scip-ts npm pkg 1.0 a.ts/Foo#", range: [2, 0, 3], symbol_roles: 8 },
+            ],
           },
         ],
       }),
@@ -252,8 +272,14 @@ test("code: atCommit reads historical git snapshot", async () => {
 
     const g1 = await atCommit(root, c1);
     const g2 = await atCommit(root, "HEAD");
-    assert.deepEqual(Array.from(g1.symbols.values()).map((s) => s.name), ["v1Func"]);
-    assert.deepEqual(Array.from(g2.symbols.values()).map((s) => s.name), ["v2Func"]);
+    assert.deepEqual(
+      Array.from(g1.symbols.values()).map((s) => s.name),
+      ["v1Func"],
+    );
+    assert.deepEqual(
+      Array.from(g2.symbols.values()).map((s) => s.name),
+      ["v2Func"],
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }

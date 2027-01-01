@@ -146,10 +146,9 @@ export function decodeDoc(raw: unknown, context = "record"): DocObject {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new StoreError(
-      `Corrupt JSON document for ${context}: ${(err as Error).message}`,
-      { code: "store_error" },
-    );
+    throw new StoreError(`Corrupt JSON document for ${context}: ${(err as Error).message}`, {
+      code: "store_error",
+    });
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new StoreError(`Corrupt JSON document for ${context}: expected JSON object.`, {
@@ -184,9 +183,12 @@ export function nodePk(ns: string, label: string, nodeId: string): string {
 export function parseNodePk(pk: string): [string, string, string] {
   const parts = pk.split(PK_SEP);
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
-    throw new StoreError(`Corrupt TMNode primary key format (expected 3 parts, got ${parts.length}).`, {
-      code: "store_error",
-    });
+    throw new StoreError(
+      `Corrupt TMNode primary key format (expected 3 parts, got ${parts.length}).`,
+      {
+        code: "store_error",
+      },
+    );
   }
   return [parts[0], parts[1], parts[2]];
 }
@@ -219,7 +221,8 @@ export function matchProps(doc: DocObject, where?: DocObject | null): boolean {
   return true;
 }
 
-const WRITE_KEYWORDS = /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|INSERT|UPDATE|LOAD|INSTALL|CALL\s+dbms)\b/i;
+const WRITE_KEYWORDS =
+  /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|INSERT|UPDATE|LOAD|INSTALL|CALL\s+dbms)\b/i;
 
 export function assertReadOnlyCypher(query: string): void {
   if (!query || typeof query !== "string" || !query.trim()) {

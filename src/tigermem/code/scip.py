@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import importlib
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from .parser import CodeEdge, CodeFileIndex, CodeParseError, CodeSymbol
 
@@ -245,9 +246,7 @@ def load_scip_protobuf(path: str | Path) -> ScipIndexData:
         raise CodeParseError(
             "Generated SCIP protobuf module 'scip_pb2' is not installed.",
             code="missing_package",
-            hint=(
-                "Generate scip_pb2.py from scip.proto or load a SCIP JSON index via load_scip_json()."
-            ),
+            hint=("Generate scip_pb2.py from scip.proto or load a SCIP JSON index via load_scip_json()."),
         ) from exc
 
     raw_bytes = Path(path).read_bytes()

@@ -12,7 +12,7 @@ pip install tigermem
 pip install -e ".[dev]"
 ```
 
-Optional extras: `tigergraph`, `llm`, `tokenizer`, `ner`, `mcp`, `code`, `otel`, or `all`.
+Optional extras: `tokenizer`, `ner`, `mcp`, `code`, or `all`. The core install already includes the SQLite and TigerGraph HTTP store backends.
 
 ### TypeScript (`Node >= 20`)
 

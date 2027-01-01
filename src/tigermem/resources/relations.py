@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from tigermem.resources.common import ResourceBase
 from tigermem.schema import ValidationMode
@@ -123,9 +124,7 @@ class RelationsResource(ResourceBase):
         reason: str | None = None,
         actor: str | None = None,
     ) -> dict[str, Any]:
-        return await self._ops.end_relation(
-            self._ns, relation_id, at=at, reason=reason, actor=actor
-        )
+        return await self._ops.end_relation(self._ns, relation_id, at=at, reason=reason, actor=actor)
 
     async def certify(
         self,
@@ -135,9 +134,7 @@ class RelationsResource(ResourceBase):
         note: str | None = None,
         revoke: bool = False,
     ) -> dict[str, Any]:
-        return await self._ops.certify_relation(
-            self._ns, relation_id, by=by, note=note, revoke=revoke
-        )
+        return await self._ops.certify_relation(self._ns, relation_id, by=by, note=note, revoke=revoke)
 
     async def delete(self, relation_id: str) -> dict[str, Any]:
         return await self._ops.delete_relation(self._ns, relation_id)

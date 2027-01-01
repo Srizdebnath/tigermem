@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from tigermem.resources.common import ResourceBase
 
@@ -21,9 +22,7 @@ class DecisionsResource(ResourceBase):
         limit: int = 50,
         cursor: str | None = None,
     ) -> dict[str, Any]:
-        return await self._ops.list_decisions(
-            self._ns, actor=actor, status=status, limit=limit, cursor=cursor
-        )
+        return await self._ops.list_decisions(self._ns, actor=actor, status=status, limit=limit, cursor=cursor)
 
     async def create(
         self,

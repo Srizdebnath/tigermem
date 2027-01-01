@@ -2,9 +2,9 @@
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { StoreError, ValidationError } from "./stores/docRows.ts";
-import type { SQLiteStore } from "./stores/sqlite.ts";
-import type { TigerGraphStore } from "./stores/tigergraph.ts";
+import { StoreError, ValidationError } from "./stores/docRows.js";
+import type { SQLiteStore } from "./stores/sqlite.js";
+import type { TigerGraphStore } from "./stores/tigergraph.js";
 
 export type ContractStore = SQLiteStore | TigerGraphStore;
 
@@ -49,22 +49,43 @@ export async function runStoreContract(factory: () => Promise<ContractStore>): P
     assert.equal(await store.countNodesInNs(ns2), 1);
 
     const page1 = await store.matchNodes(ns1, { label: "Entity", limit: 2 });
-    const page2 = await store.matchNodes(ns1, { label: "Entity", idGt: page1[1].id, limit: 10 });
+    const page2 = await store.matchNodes(ns1, {
+      label: "Entity",
+      idGt: page1[1]?.id ?? "",
+      limit: 10,
+    });
     assert.equal(page1.length, 2);
     assert.equal(page2.length, 2);
 
     const core = await store.matchNodes(ns1, { label: "Entity", where: { team: "core" } });
-    assert.deepEqual(
-      core.map((n) => n.id).sort(),
-      ["org:tiger", "person:grace"],
-    );
+    assert.deepEqual(core.map((n) => n.id).sort(), ["org:tiger", "person:grace"]);
 
-    await store.createEdge(ns1, "WORKS_AT", "rel:ada", "Entity", "person:ada", "Entity", "org:tiger", {
-      title: "Intern",
-    }, { revision: 1, isCurrent: true });
-    await store.createEdge(ns1, "WORKS_AT", "rel:ada", "Entity", "person:ada", "Entity", "org:tiger", {
-      title: "Principal",
-    }, { revision: 2, isCurrent: true });
+    await store.createEdge(
+      ns1,
+      "WORKS_AT",
+      "rel:ada",
+      "Entity",
+      "person:ada",
+      "Entity",
+      "org:tiger",
+      {
+        title: "Intern",
+      },
+      { revision: 1, isCurrent: true },
+    );
+    await store.createEdge(
+      ns1,
+      "WORKS_AT",
+      "rel:ada",
+      "Entity",
+      "person:ada",
+      "Entity",
+      "org:tiger",
+      {
+        title: "Principal",
+      },
+      { revision: 2, isCurrent: true },
+    );
 
     const cur = await store.getCurrentEdge(ns1, "rel:ada");
     assert.ok(cur);
@@ -121,13 +142,22 @@ export async function runStoreContract(factory: () => Promise<ContractStore>): P
     }
 
     assert.equal(await store.deleteEdges(ns1, "rel:ada", [1]), 1);
-    assert.equal(await store.deleteEdgesTouchingByType(ns1, "person:grace", "MENTORS", "Entity"), 1);
+    assert.equal(
+      await store.deleteEdgesTouchingByType(ns1, "person:grace", "MENTORS", "Entity"),
+      1,
+    );
     assert.equal(await store.deleteNode(ns1, "Entity", "person:linus"), true);
     assert.equal(await store.deleteNode(ns1, "Entity", "person:linus"), false);
     assert.equal(await store.deleteNodes(ns1, "Entity", ["person:grace", "org:tiger"]), 2);
 
     await assert.rejects(
-      () => store.upsertNode(ns1, "Entity", "person:bad", JSON.parse('{"__proto__":{"polluted":true}}')),
+      () =>
+        store.upsertNode(
+          ns1,
+          "Entity",
+          "person:bad",
+          JSON.parse('{"__proto__":{"polluted":true}}'),
+        ),
       (err: unknown) => err instanceof ValidationError && err.code === "invalid_input",
     );
   } finally {

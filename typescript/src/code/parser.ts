@@ -21,7 +21,7 @@ export class CodeParseError extends Error {
     super(message);
     this.name = "CodeParseError";
     this.code = options?.code ?? "code_parse_failed";
-    this.language = options?.language;
+    if (options?.language !== undefined) this.language = options.language;
     this.hint =
       options?.hint ??
       "Install optional tree-sitter grammar packages or use a built-in supported language (TypeScript, JavaScript, Python).";
@@ -123,7 +123,12 @@ function symId(filePath: string, name: string): string {
   return `sym:${filePath}::${name}`;
 }
 
-export function parseTypeScriptOrJs(source: string, filePath: string, language: string, isTestFile = false): CodeFileIndex {
+export function parseTypeScriptOrJs(
+  source: string,
+  filePath: string,
+  language: string,
+  isTestFile = false,
+): CodeFileIndex {
   const lines = source.split(/\r?\n/);
   const fileNodeId = `file:${filePath}`;
   const symbols: CodeSymbol[] = [];
@@ -137,7 +142,7 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
-    const raw = lines[i];
+    const raw = lines[i] ?? "";
     const trimmed = raw.trim();
     if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
       continue;
@@ -145,29 +150,56 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
 
     // Imports
     const importMatch = trimmed.match(/^import\s+(?:type\s+)?(?:.+?\s+from\s+)?["']([^"']+)["']/);
-    if (importMatch) {
-      imports.push(importMatch[1]);
-      edges.push({ fromId: fileNodeId, edgeType: "IMPORTS", toName: importMatch[1], filePath, line: lineNum });
+    const importTarget = importMatch?.[1];
+    if (importTarget !== undefined) {
+      imports.push(importTarget);
+      edges.push({
+        fromId: fileNodeId,
+        edgeType: "IMPORTS",
+        toName: importTarget,
+        filePath,
+        line: lineNum,
+      });
       continue;
     }
 
     // HTTP route handlers: app.get('/path', handler) / router.post("/path", handler)
-    const routeMatch = trimmed.match(/\b(?:app|router|server)\.(get|post|put|patch|delete|head|options)\(\s*["']([^"']+)["'](?:\s*,\s*([A-Za-z_$][\w$]*))?/i);
+    const routeMatch = trimmed.match(
+      /\b(?:app|router|server)\.(get|post|put|patch|delete|head|options)\(\s*["']([^"']+)["'](?:\s*,\s*([A-Za-z_$][\w$]*))?/i,
+    );
     if (routeMatch) {
-      const method = routeMatch[1].toUpperCase();
-      const routePath = routeMatch[2];
+      const method = (routeMatch[1] ?? "").toUpperCase();
+      const routePath = routeMatch[2] ?? "";
       const handlerName = routeMatch[3] ?? `${method}_${routePath}`;
       const epId = `endpoint:${method} ${routePath}`;
       const handlerId = symId(filePath, handlerName);
-      endpoints.push({ endpointId: epId, method, path: routePath, handlerId, handlerName, filePath, line: lineNum });
-      edges.push({ fromId: handlerId, edgeType: "EXPOSES", toName: epId, toId: epId, filePath, line: lineNum });
+      endpoints.push({
+        endpointId: epId,
+        method,
+        path: routePath,
+        handlerId,
+        handlerName,
+        filePath,
+        line: lineNum,
+      });
+      edges.push({
+        fromId: handlerId,
+        edgeType: "EXPOSES",
+        toName: epId,
+        toId: epId,
+        filePath,
+        line: lineNum,
+      });
     }
 
     // Classes / Interfaces / Types
-    const classMatch = trimmed.match(/^(export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:\s+extends\s+([A-Za-z_$][\w$]*))?/);
+    const classMatch = trimmed.match(
+      /^(export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)(?:\s+extends\s+([A-Za-z_$][\w$]*))?/,
+    );
     if (classMatch) {
       const isExported = Boolean(classMatch[1]);
       const name = classMatch[2];
+      if (name === undefined) continue;
       const id = symId(filePath, name);
       classNames.add(name);
       symbols.push({
@@ -182,7 +214,13 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
         language,
       });
       if (classMatch[3]) {
-        edges.push({ fromId: id, edgeType: "EXTENDS", toName: classMatch[3], filePath, line: lineNum });
+        edges.push({
+          fromId: id,
+          edgeType: "EXTENDS",
+          toName: classMatch[3],
+          filePath,
+          line: lineNum,
+        });
       }
       currentOwner = id;
       continue;
@@ -190,10 +228,12 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
 
     const ifaceMatch = trimmed.match(/^(export\s+)?interface\s+([A-Za-z_$][\w$]*)/);
     if (ifaceMatch) {
-      const id = symId(filePath, ifaceMatch[2]);
+      const name = ifaceMatch[2];
+      if (name === undefined) continue;
+      const id = symId(filePath, name);
       symbols.push({
         symbolId: id,
-        name: ifaceMatch[2],
+        name,
         kind: "interface",
         filePath,
         line: lineNum,
@@ -207,10 +247,12 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
 
     const typeMatch = trimmed.match(/^(export\s+)?type\s+([A-Za-z_$][\w$]*)\s*=/);
     if (typeMatch) {
-      const id = symId(filePath, typeMatch[2]);
+      const name = typeMatch[2];
+      if (name === undefined) continue;
+      const id = symId(filePath, name);
       symbols.push({
         symbolId: id,
-        name: typeMatch[2],
+        name,
         kind: "type",
         filePath,
         line: lineNum,
@@ -223,11 +265,14 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
     }
 
     // Functions & arrow exports
-    const fnMatch = trimmed.match(/^(export\s+)?(async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/);
+    const fnMatch = trimmed.match(
+      /^(export\s+)?(async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(([^)]*)\)/,
+    );
     if (fnMatch) {
       const isExported = Boolean(fnMatch[1]);
       const isAsync = Boolean(fnMatch[2]);
       const name = fnMatch[3];
+      if (name === undefined) continue;
       const id = symId(filePath, name);
       symbols.push({
         symbolId: id,
@@ -238,7 +283,7 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
         endLine: lineNum,
         isTest: isTestFile || name.startsWith("test"),
         isExported,
-        signature: `${isAsync ? "async " : ""}function ${name}(${fnMatch[4].trim()})`,
+        signature: `${isAsync ? "async " : ""}function ${name}(${(fnMatch[4] ?? "").trim()})`,
         language,
       });
       currentOwner = id;
@@ -247,12 +292,24 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
 
     // Calls & `new Class()`
     for (const m of trimmed.matchAll(/\bnew\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
-      pendingCalls.push({ owner: currentOwner, target: m[1], line: lineNum });
+      const target = m[1];
+      if (target !== undefined) pendingCalls.push({ owner: currentOwner, target, line: lineNum });
     }
-    const keywords = new Set(["if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "new"]);
+    const keywords = new Set([
+      "if",
+      "for",
+      "while",
+      "switch",
+      "catch",
+      "function",
+      "return",
+      "typeof",
+      "await",
+      "new",
+    ]);
     for (const m of trimmed.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)) {
       const callee = m[1];
-      if (keywords.has(callee)) continue;
+      if (callee === undefined || keywords.has(callee)) continue;
       if (symbols.some((s) => s.name === callee && s.line === lineNum)) continue;
       pendingCalls.push({ owner: currentOwner, target: callee, line: lineNum });
     }
@@ -275,7 +332,11 @@ export function parseTypeScriptOrJs(source: string, filePath: string, language: 
   };
 }
 
-export function parsePythonStructural(source: string, filePath: string, isTestFile = false): CodeFileIndex {
+export function parsePythonStructural(
+  source: string,
+  filePath: string,
+  isTestFile = false,
+): CodeFileIndex {
   const lines = source.split(/\r?\n/);
   const fileNodeId = `file:${filePath}`;
   const symbols: CodeSymbol[] = [];
@@ -287,39 +348,55 @@ export function parsePythonStructural(source: string, filePath: string, isTestFi
 
   for (let i = 0; i < lines.length; i += 1) {
     const lineNum = i + 1;
-    const trimmed = lines[i].trim();
+    const trimmed = (lines[i] ?? "").trim();
     if (trimmed.startsWith("#")) continue;
 
     const imp = trimmed.match(/^(?:from\s+([\w.]+)\s+)?import\s+(.+)$/);
     if (imp) {
-      const target = imp[1] ? `${imp[1]}.${imp[2].split(",")[0].trim().split(" ")[0]}` : imp[2].split(",")[0].trim().split(" ")[0];
+      const firstImport = (imp[2] ?? "").split(",")[0]?.trim().split(" ")[0] ?? "";
+      const target = imp[1] ? `${imp[1]}.${firstImport}` : firstImport;
       imports.push(target);
-      edges.push({ fromId: fileNodeId, edgeType: "IMPORTS", toName: target, filePath, line: lineNum });
+      edges.push({
+        fromId: fileNodeId,
+        edgeType: "IMPORTS",
+        toName: target,
+        filePath,
+        line: lineNum,
+      });
       continue;
     }
 
     const dec = trimmed.match(/^@[\w.]+\.(get|post|put|patch|delete|route)\(\s*["']([^"']+)["']/i);
     if (dec) {
-      pendingRoutes.push({ method: dec[1].toUpperCase(), routePath: dec[2], line: lineNum });
+      const decMethod = dec[1];
+      const decPath = dec[2];
+      if (decMethod !== undefined && decPath !== undefined) {
+        pendingRoutes.push({ method: decMethod.toUpperCase(), routePath: decPath, line: lineNum });
+      }
       continue;
     }
 
     const cls = trimmed.match(/^class\s+([A-Za-z_][\w]*)(?:\(([^)]*)\))?:/);
     if (cls) {
-      const id = symId(filePath, cls[1]);
+      const className = cls[1];
+      if (className === undefined) continue;
+      const id = symId(filePath, className);
       symbols.push({
         symbolId: id,
-        name: cls[1],
+        name: className,
         kind: "class",
         filePath,
         line: lineNum,
         endLine: lineNum,
-        isTest: isTestFile || cls[1].startsWith("Test"),
-        isExported: !cls[1].startsWith("_"),
+        isTest: isTestFile || className.startsWith("Test"),
+        isExported: !className.startsWith("_"),
         language: "python",
       });
       if (cls[2]) {
-        for (const base of cls[2].split(",").map((b) => b.trim()).filter(Boolean)) {
+        for (const base of cls[2]
+          .split(",")
+          .map((b) => b.trim())
+          .filter(Boolean)) {
           edges.push({ fromId: id, edgeType: "EXTENDS", toName: base, filePath, line: lineNum });
         }
       }
@@ -331,6 +408,7 @@ export function parsePythonStructural(source: string, filePath: string, isTestFi
     if (fn) {
       const isAsync = Boolean(fn[1]);
       const name = fn[2];
+      if (name === undefined) continue;
       const id = symId(filePath, name);
       symbols.push({
         symbolId: id,
@@ -341,13 +419,28 @@ export function parsePythonStructural(source: string, filePath: string, isTestFi
         endLine: lineNum,
         isTest: isTestFile || name.startsWith("test_"),
         isExported: !name.startsWith("_"),
-        signature: `${isAsync ? "async " : ""}def ${name}(${fn[3].trim()})`,
+        signature: `${isAsync ? "async " : ""}def ${name}(${(fn[3] ?? "").trim()})`,
         language: "python",
       });
       for (const r of pendingRoutes.splice(0)) {
         const epId = `endpoint:${r.method} ${r.routePath}`;
-        endpoints.push({ endpointId: epId, method: r.method, path: r.routePath, handlerId: id, handlerName: name, filePath, line: r.line });
-        edges.push({ fromId: id, edgeType: "EXPOSES", toName: epId, toId: epId, filePath, line: r.line });
+        endpoints.push({
+          endpointId: epId,
+          method: r.method,
+          path: r.routePath,
+          handlerId: id,
+          handlerName: name,
+          filePath,
+          line: r.line,
+        });
+        edges.push({
+          fromId: id,
+          edgeType: "EXPOSES",
+          toName: epId,
+          toId: epId,
+          filePath,
+          line: r.line,
+        });
       }
       currentOwner = id;
       continue;
@@ -355,8 +448,15 @@ export function parsePythonStructural(source: string, filePath: string, isTestFi
 
     const keywords = new Set(["if", "for", "while", "return", "def", "class", "print"]);
     for (const m of trimmed.matchAll(/\b([A-Za-z_][\w]*)\s*\(/g)) {
-      if (!keywords.has(m[1])) {
-        edges.push({ fromId: currentOwner, edgeType: "CALLS", toName: m[1], filePath, line: lineNum });
+      const callee = m[1];
+      if (callee !== undefined && !keywords.has(callee)) {
+        edges.push({
+          fromId: currentOwner,
+          edgeType: "CALLS",
+          toName: callee,
+          filePath,
+          line: lineNum,
+        });
       }
     }
   }
@@ -383,7 +483,9 @@ export function parseFile(
     ? supportedLanguages().get(options.language.toLowerCase())
     : detectLanguage(filePath);
   if (!spec) {
-    throw new CodeParseError(`Unsupported language for '${displayPath}'.`, { code: "unsupported_language" });
+    throw new CodeParseError(`Unsupported language for '${displayPath}'.`, {
+      code: "unsupported_language",
+    });
   }
   const isTest = isTestPath(displayPath, spec);
 

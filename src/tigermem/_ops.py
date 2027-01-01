@@ -13,23 +13,22 @@ from __future__ import annotations
 
 import hashlib
 import math
-import re
-from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from typing import Any
 
 from tigermem.errors import ConflictError, NotFoundError, ValidationError
+from tigermem.ids import chunk_id as make_chunk_id
+from tigermem.ids import decision_id as make_decision_id
+from tigermem.ids import entity_id as make_entity_id
+from tigermem.ids import evidence_id as make_evidence_id
 from tigermem.ids import (
-    chunk_id as make_chunk_id,
-    decision_id as make_decision_id,
-    entity_id as make_entity_id,
-    evidence_id as make_evidence_id,
     normalize_rel_type,
     normalize_source_text,
-    preference_id as make_preference_id,
-    relation_id as make_relation_id,
-    source_node_id as make_source_node_id,
-    source_version_id as make_source_version_id,
 )
+from tigermem.ids import preference_id as make_preference_id
+from tigermem.ids import relation_id as make_relation_id
+from tigermem.ids import source_node_id as make_source_node_id
 from tigermem.protocols import GraphPrimitives
 from tigermem.schema import Schema, SchemaViolation, ValidationMode
 from tigermem.terms import normalize_term, similarity
@@ -159,22 +158,25 @@ def _merge_external_ids(
     return merged
 
 
-def _strip_edge_meta(props: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in props.items() if k != "_id" and k != "id"}
+def _edge_props(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    raw_props = row.get("props")
+    if isinstance(raw_props, Mapping):
+        return raw_props
+    raw_properties = row.get("properties")
+    if isinstance(raw_properties, Mapping):
+        return raw_properties
+    return row
 
 
 def _edge_to_relation(row: Mapping[str, Any]) -> dict[str, Any]:
     """Hydrate a GraphPrimitives edge row into a Relation dict."""
-    props = (
-        row.get("props")
-        if isinstance(row.get("props"), Mapping)
-        else (row.get("properties") if isinstance(row.get("properties"), Mapping) else row)
-    )
+    props = _edge_props(row)
     edge_id = str(row.get("edge_id") or row.get("id") or props.get("id") or "")
     from_id = str(row.get("from_id") or props.get("from_entity") or "")
     to_id = str(row.get("to_id") or props.get("to_entity") or "")
     rel_type = str(row.get("type") or row.get("edge_type") or props.get("type") or "")
-    revision = int(row.get("revision") if row.get("revision") is not None else props.get("revision", 1))
+    rev_value = row.get("revision") if row.get("revision") is not None else props.get("revision")
+    revision = int(rev_value) if rev_value is not None else 1
     is_current = bool(row.get("is_current") if row.get("is_current") is not None else props.get("is_current", True))
     return {
         "id": edge_id,
@@ -196,11 +198,8 @@ def _edge_to_relation(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edge_to_preference_version(row: Mapping[str, Any]) -> dict[str, Any]:
-    props = (
-        row.get("props")
-        if isinstance(row.get("props"), Mapping)
-        else (row.get("properties") if isinstance(row.get("properties"), Mapping) else row)
-    )
+    props = _edge_props(row)
+    rev_value = row.get("revision") if row.get("revision") is not None else props.get("revision")
     return {
         "id": str(row.get("edge_id") or row.get("id") or props.get("id") or ""),
         "subject_entity": str(row.get("from_id") or props.get("subject_entity") or ""),
@@ -213,8 +212,10 @@ def _edge_to_preference_version(row: Mapping[str, Any]) -> dict[str, Any]:
         "event_time": props.get("event_time"),
         "valid_to": props.get("valid_to"),
         "known_at": props.get("known_at"),
-        "revision": int(row.get("revision") if row.get("revision") is not None else props.get("revision", 1)),
-        "is_current": bool(row.get("is_current") if row.get("is_current") is not None else props.get("is_current", True)),
+        "revision": int(rev_value) if rev_value is not None else 1,
+        "is_current": bool(
+            row.get("is_current") if row.get("is_current") is not None else props.get("is_current", True)
+        ),
         "invalidated_by": props.get("invalidated_by"),
     }
 
@@ -597,9 +598,7 @@ class GraphOps:
                     hint="Create the source entity first or pass placeholders=True.",
                 )
             from_type, from_name = _split_entity_id(from_id)
-            from_node = (
-                await self.upsert_entity(ns, from_type, from_name, placeholder=True, now=ts)
-            )["entity"]
+            from_node = (await self.upsert_entity(ns, from_type, from_name, placeholder=True, now=ts))["entity"]
 
         to_node = await self.get_entity(ns, to_id)
         if to_node is None:
@@ -613,9 +612,7 @@ class GraphOps:
                     hint="Create the target entity first or pass placeholders=True.",
                 )
             to_type, to_name = _split_entity_id(to_id)
-            to_node = (
-                await self.upsert_entity(ns, to_type, to_name, placeholder=True, now=ts)
-            )["entity"]
+            to_node = (await self.upsert_entity(ns, to_type, to_name, placeholder=True, now=ts))["entity"]
 
         violations: list[SchemaViolation] = []
         if schema is not None:
@@ -925,7 +922,6 @@ class GraphOps:
         versions = await self._store.list_edge_versions(ns, relation_id)
         if not versions:
             return {"deleted": False, "id": relation_id, "deleted_versions": 0}
-        rel_type = str(versions[0].get("type") or versions[0].get("edge_type") or "")
         revs = [int(v.get("revision") or 1) for v in versions]
         await self._store.delete_edges(ns, relation_id, revisions=revs)
         return {"deleted": True, "id": relation_id, "deleted_versions": len(revs)}
@@ -1194,20 +1190,35 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_DECISION, did, doc)
         if actor_entity:
             await self._store.create_edge(
-                ns, EDGE_DECIDED_BY, f"{did}:actor:{actor_entity}",
-                LABEL_DECISION, did, LABEL_ENTITY, actor_entity,
+                ns,
+                EDGE_DECIDED_BY,
+                f"{did}:actor:{actor_entity}",
+                LABEL_DECISION,
+                did,
+                LABEL_ENTITY,
+                actor_entity,
                 {"id": f"{did}:actor:{actor_entity}"},
             )
         if outcome_entity:
             await self._store.create_edge(
-                ns, EDGE_OUTCOME, f"{did}:outcome:{outcome_entity}",
-                LABEL_DECISION, did, LABEL_ENTITY, outcome_entity,
+                ns,
+                EDGE_OUTCOME,
+                f"{did}:outcome:{outcome_entity}",
+                LABEL_DECISION,
+                did,
+                LABEL_ENTITY,
+                outcome_entity,
                 {"id": f"{did}:outcome:{outcome_entity}"},
             )
         for alt in alternative_entities or ():
             await self._store.create_edge(
-                ns, EDGE_ALTERNATIVE, f"{did}:alt:{alt}",
-                LABEL_DECISION, did, LABEL_ENTITY, alt,
+                ns,
+                EDGE_ALTERNATIVE,
+                f"{did}:alt:{alt}",
+                LABEL_DECISION,
+                did,
+                LABEL_ENTITY,
+                alt,
                 {"id": f"{did}:alt:{alt}"},
             )
         return doc
@@ -1262,9 +1273,7 @@ class GraphOps:
                 field="decision_id",
             )
         validated_steps = (
-            await self._validate_decision_steps(ns, steps)
-            if steps is not None
-            else list(curr.get("steps") or [])
+            await self._validate_decision_steps(ns, steps) if steps is not None else list(curr.get("steps") or [])
         )
         updated: dict[str, Any] = {
             **curr,
@@ -1290,9 +1299,9 @@ class GraphOps:
         curr = await self.get_decision(ns, decision_id)
         if curr is None:
             return {"deleted": False, "id": decision_id}
-        await self._store.delete_edges_touching_by_type(ns, LABEL_DECISION, decision_id, EDGE_DECIDED_BY)
-        await self._store.delete_edges_touching_by_type(ns, LABEL_DECISION, decision_id, EDGE_OUTCOME)
-        await self._store.delete_edges_touching_by_type(ns, LABEL_DECISION, decision_id, EDGE_ALTERNATIVE)
+        await self._store.delete_edges_touching_by_type(ns, decision_id, EDGE_DECIDED_BY, label=LABEL_DECISION)
+        await self._store.delete_edges_touching_by_type(ns, decision_id, EDGE_OUTCOME, label=LABEL_DECISION)
+        await self._store.delete_edges_touching_by_type(ns, decision_id, EDGE_ALTERNATIVE, label=LABEL_DECISION)
         await self._store.delete_node(ns, LABEL_DECISION, decision_id)
         return {"deleted": True, "id": decision_id}
 
@@ -1361,8 +1370,13 @@ class GraphOps:
         }
         await self._store.upsert_node(ns, LABEL_SOURCE_VERSION, sv_id, sv_doc)
         await self._store.create_edge(
-            ns, EDGE_HAS_VERSION, f"{sid}:ver:{sv_id}",
-            LABEL_SOURCE, sid, LABEL_SOURCE_VERSION, sv_id,
+            ns,
+            EDGE_HAS_VERSION,
+            f"{sid}:ver:{sv_id}",
+            LABEL_SOURCE,
+            sid,
+            LABEL_SOURCE_VERSION,
+            sv_id,
             {"id": f"{sid}:ver:{sv_id}", "known_at": ts},
         )
 
@@ -1382,8 +1396,13 @@ class GraphOps:
             }
             await self._store.upsert_node(ns, LABEL_CHUNK, cid, c_doc)
             await self._store.create_edge(
-                ns, EDGE_HAS_CHUNK, f"{sv_id}:chunk_edge:{idx}",
-                LABEL_SOURCE_VERSION, sv_id, LABEL_CHUNK, cid,
+                ns,
+                EDGE_HAS_CHUNK,
+                f"{sv_id}:chunk_edge:{idx}",
+                LABEL_SOURCE_VERSION,
+                sv_id,
+                LABEL_CHUNK,
+                cid,
                 {"id": f"{sv_id}:chunk_edge:{idx}", "index": idx},
             )
             chunk_docs.append(c_doc)
@@ -1430,14 +1449,24 @@ class GraphOps:
         await self._store.upsert_node(ns, LABEL_EVIDENCE, ev_id, doc)
         if chunk_id:
             await self._store.create_edge(
-                ns, EDGE_FROM_CHUNK, f"{ev_id}:from:{chunk_id}",
-                LABEL_EVIDENCE, ev_id, LABEL_CHUNK, chunk_id,
+                ns,
+                EDGE_FROM_CHUNK,
+                f"{ev_id}:from:{chunk_id}",
+                LABEL_EVIDENCE,
+                ev_id,
+                LABEL_CHUNK,
+                chunk_id,
                 {"id": f"{ev_id}:from:{chunk_id}"},
             )
         if target_label == LABEL_ENTITY:
             await self._store.create_edge(
-                ns, EDGE_SUPPORTS, f"{ev_id}:supports:{target_id}",
-                LABEL_EVIDENCE, ev_id, LABEL_ENTITY, target_id,
+                ns,
+                EDGE_SUPPORTS,
+                f"{ev_id}:supports:{target_id}",
+                LABEL_EVIDENCE,
+                ev_id,
+                LABEL_ENTITY,
+                target_id,
                 {"id": f"{ev_id}:supports:{target_id}"},
             )
         return doc
@@ -1448,9 +1477,7 @@ class GraphOps:
         out.sort(key=lambda r: str(r.get("id", "")))
         return out
 
-    async def list_sources(
-        self, ns: str, *, limit: int = 50, cursor: str | None = None
-    ) -> dict[str, Any]:
+    async def list_sources(self, ns: str, *, limit: int = 50, cursor: str | None = None) -> dict[str, Any]:
         nodes = await self._get_all_nodes(ns, LABEL_SOURCE)
         nodes.sort(key=lambda r: str(r.get("id", "")))
         return _paginate_list(nodes, limit=limit, cursor=cursor)
@@ -1498,21 +1525,11 @@ class GraphOps:
         sid = make_source_node_id(source_id)
         all_ev = await self._get_all_nodes(ns, LABEL_EVIDENCE)
         source_ev = [e for e in all_ev if e.get("source_id") == source_id]
-        other_ev_targets = {
-            str(e.get("target_id")) for e in all_ev if e.get("source_id") != source_id
-        }
-        exclusive_targets = sorted(
-            {str(e.get("target_id")) for e in source_ev} - other_ev_targets
-        )
+        other_ev_targets = {str(e.get("target_id")) for e in all_ev if e.get("source_id") != source_id}
+        exclusive_targets = sorted({str(e.get("target_id")) for e in source_ev} - other_ev_targets)
 
-        sv_nodes = [
-            n for n in await self._get_all_nodes(ns, LABEL_SOURCE_VERSION)
-            if n.get("source_id") == source_id
-        ]
-        chunk_nodes = [
-            n for n in await self._get_all_nodes(ns, LABEL_CHUNK)
-            if n.get("source_id") == source_id
-        ]
+        sv_nodes = [n for n in await self._get_all_nodes(ns, LABEL_SOURCE_VERSION) if n.get("source_id") == source_id]
+        chunk_nodes = [n for n in await self._get_all_nodes(ns, LABEL_CHUNK) if n.get("source_id") == source_id]
 
         retired_relations: list[str] = []
         erased_relations: list[str] = []
@@ -1534,16 +1551,18 @@ class GraphOps:
             if mode == "erase":
                 for e in source_ev:
                     eid = str(e["id"])
-                    await self._store.delete_edges_touching_by_type(ns, LABEL_EVIDENCE, eid, EDGE_FROM_CHUNK)
-                    await self._store.delete_edges_touching_by_type(ns, LABEL_EVIDENCE, eid, EDGE_SUPPORTS)
+                    await self._store.delete_edges_touching_by_type(ns, eid, EDGE_FROM_CHUNK, label=LABEL_EVIDENCE)
+                    await self._store.delete_edges_touching_by_type(ns, eid, EDGE_SUPPORTS, label=LABEL_EVIDENCE)
                     await self._store.delete_node(ns, LABEL_EVIDENCE, eid)
                 for ch in chunk_nodes:
                     await self._store.delete_node(ns, LABEL_CHUNK, str(ch["id"]))
                 for sv in sv_nodes:
                     sv_id = str(sv["id"])
-                    await self._store.delete_edges_touching_by_type(ns, LABEL_SOURCE_VERSION, sv_id, EDGE_HAS_CHUNK)
+                    await self._store.delete_edges_touching_by_type(
+                        ns, sv_id, EDGE_HAS_CHUNK, label=LABEL_SOURCE_VERSION
+                    )
                     await self._store.delete_node(ns, LABEL_SOURCE_VERSION, sv_id)
-                await self._store.delete_edges_touching_by_type(ns, LABEL_SOURCE, sid, EDGE_HAS_VERSION)
+                await self._store.delete_edges_touching_by_type(ns, sid, EDGE_HAS_VERSION, label=LABEL_SOURCE)
                 await self._store.delete_node(ns, LABEL_SOURCE, sid)
 
         return {
@@ -1599,8 +1618,16 @@ class GraphOps:
 
             await self._store.delete_edges(ns, edge_id, revisions=[rev])
             await self._store.create_edge(
-                ns, edge_type, edge_id, from_label, new_from, to_label, new_to,
-                props, revision=rev, is_current=is_current,
+                ns,
+                edge_type,
+                edge_id,
+                from_label,
+                new_from,
+                to_label,
+                new_to,
+                props,
+                revision=rev,
+                is_current=is_current,
             )
             rewrites.append(
                 {
@@ -1693,10 +1720,7 @@ class GraphOps:
     ) -> dict[str, Any]:
         nodes = await self._get_all_nodes(ns, LABEL_MERGE)
         if entity_id is not None:
-            nodes = [
-                n for n in nodes
-                if n.get("survivor_id") == entity_id or n.get("absorbed_id") == entity_id
-            ]
+            nodes = [n for n in nodes if n.get("survivor_id") == entity_id or n.get("absorbed_id") == entity_id]
         nodes.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
         return _paginate_list(nodes, limit=limit, cursor=cursor)
 
@@ -1949,8 +1973,16 @@ class GraphOps:
                 props = {**(r.get("props") or {}), "type": norm_new}
                 await self._store.delete_edges(ns, eid, revisions=[rev])
                 await self._store.create_edge(
-                    ns, norm_new, eid, LABEL_ENTITY, from_id, LABEL_ENTITY, to_id,
-                    props, revision=rev, is_current=bool(r.get("is_current", True)),
+                    ns,
+                    norm_new,
+                    eid,
+                    LABEL_ENTITY,
+                    from_id,
+                    LABEL_ENTITY,
+                    to_id,
+                    props,
+                    revision=rev,
+                    is_current=bool(r.get("is_current", True)),
                 )
                 renamed += 1
         return {"kind": kind, "old_type": old_type, "new_type": new_type, "renamed": renamed}
@@ -1996,8 +2028,25 @@ class GraphOps:
 
     async def doctor(self, ns: str) -> dict[str, Any]:
         """Report namespace health counts and basic diagnostics."""
-        node_counts = await self._store.count_nodes_by_ns(ns)
-        edge_counts = await self._store.count_edges_by_ns(ns)
+        node_counts: dict[str, int] = {}
+        for label in (
+            LABEL_ENTITY,
+            LABEL_PREFERENCE,
+            LABEL_DECISION,
+            LABEL_SOURCE,
+            LABEL_SOURCE_VERSION,
+            LABEL_CHUNK,
+            LABEL_EVIDENCE,
+        ):
+            count = (await self._store.count_nodes_by_ns(label)).get(ns, 0)
+            if count:
+                node_counts[label] = int(count)
+        edge_counts: dict[str, int] = {}
+        current_edges = await self._store.match_edges(ns, current_only=True, limit=100_000)
+        for edge in current_edges:
+            etype = str(edge.get("type") or edge.get("edge_type") or "")
+            if etype:
+                edge_counts[etype] = edge_counts.get(etype, 0) + 1
         total_nodes = await self._store.count_nodes_in_ns(ns)
         total_edge_versions = await self._store.count_edge_versions_in_ns(ns)
         return {
@@ -2005,8 +2054,8 @@ class GraphOps:
             "ok": True,
             "total_nodes": total_nodes,
             "total_edge_versions": total_edge_versions,
-            "nodes_by_label": dict(node_counts),
-            "edges_by_type": dict(edge_counts),
+            "nodes_by_label": node_counts,
+            "edges_by_type": edge_counts,
         }
 
 
@@ -2026,7 +2075,6 @@ __all__ = [
     "EDGE_OUTCOME",
     "EDGE_PREFERENCE",
     "EDGE_SUPPORTS",
-    "GraphOps",
     "LABEL_CHUNK",
     "LABEL_DECISION",
     "LABEL_ENTITY",
@@ -2035,4 +2083,5 @@ __all__ = [
     "LABEL_PREFERENCE",
     "LABEL_SOURCE",
     "LABEL_SOURCE_VERSION",
+    "GraphOps",
 ]

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeDoc, encodeDoc, StoreError, ValidationError } from "../src/stores/docRows.ts";
-import { SQLiteStore } from "../src/stores/sqlite.ts";
-import { normalizeBaseUrl, redactSecrets } from "../src/stores/tgHttp.ts";
-import { runStoreContract } from "../src/testing.ts";
+import { StoreError, ValidationError, decodeDoc, encodeDoc } from "../src/stores/docRows.js";
+import { SQLiteStore } from "../src/stores/sqlite.js";
+import { normalizeBaseUrl, redactSecrets } from "../src/stores/tgHttp.js";
+import { runStoreContract } from "../src/testing.js";
 
 test("SQLiteStore passes full store contract suite", async () => {
   await runStoreContract(async () => {
@@ -18,8 +18,14 @@ test("docRows encodes deterministically and detects corruption", () => {
   assert.equal(encoded, '{"a":1,"b":2}');
   assert.deepEqual(decodeDoc(encoded), { a: 1, b: 2 });
 
-  assert.throws(() => decodeDoc("{bad-json"), (err: unknown) => err instanceof StoreError && err.code === "store_error");
-  assert.throws(() => decodeDoc("[1,2,3]"), (err: unknown) => err instanceof StoreError && err.code === "store_error");
+  assert.throws(
+    () => decodeDoc("{bad-json"),
+    (err: unknown) => err instanceof StoreError && err.code === "store_error",
+  );
+  assert.throws(
+    () => decodeDoc("[1,2,3]"),
+    (err: unknown) => err instanceof StoreError && err.code === "store_error",
+  );
   assert.throws(
     () => encodeDoc({ x: Number.NaN }),
     (err: unknown) => err instanceof ValidationError && err.code === "invalid_input",
@@ -48,7 +54,9 @@ test("tgHttp URL validation and secret redaction", () => {
   assert.throws(() => normalizeBaseUrl("http://demo.tgcloud.io"), ValidationError);
   assert.throws(() => normalizeBaseUrl("https://user:pass@demo.tgcloud.io"), ValidationError);
 
-  const scrubbed = redactSecrets("Authorization: Bearer abcSECRET secret=xyz999 my_super_secret", ["my_super_secret"]);
+  const scrubbed = redactSecrets("Authorization: Bearer abcSECRET secret=xyz999 my_super_secret", [
+    "my_super_secret",
+  ]);
   assert.equal(scrubbed.includes("abcSECRET"), false);
   assert.equal(scrubbed.includes("xyz999"), false);
   assert.equal(scrubbed.includes("my_super_secret"), false);

@@ -50,7 +50,8 @@ export const HINTS = {
     "This MCP server's tool profile does not allow the argument named by `field`. Leave the argument out, or ask the user to restart the server with the `--tools` profile the message names or `TIGERMEM_TOOLS`.",
   tool_not_served:
     "This MCP server leaves the tool out on purpose: it is read-only, or it keeps every session in one namespace. Do not retry the call under another name; use the tools it lists, or ask the user to restart the server with the flag the message names.",
-  cypher_query_limit: "Shorten the Cypher statement or reduce its delimiter nesting before trying again.",
+  cypher_query_limit:
+    "Shorten the Cypher statement or reduce its delimiter nesting before trying again.",
   cypher_run_limit:
     "The raw Cypher query ran past its `timeout` or returned more rows than its `max_rows` cap or the server's own result cap, so it was stopped. Narrow it with a WHERE filter, a LIMIT, or an aggregate, then run it again. Ask the user before you raise `timeout` or `max_rows`.",
   scan_too_large:
@@ -71,7 +72,8 @@ export const HINTS = {
     "The LLM provider rate limited the calls or was overloaded, so every call failed. Wait a minute and run the same call again. If it keeps happening, lower the LLM `concurrency` or set `requests_per_minute`.",
   llm_auth_failed:
     "The LLM provider got no API key, or rejected it. Pass `api_key` in the LLM config, or set `TIGERMEM_LLM_API_KEY` or the provider's own variable. Do not write the key into source code.",
-  llm_model_not_found: "The provider does not know the model. Check the model name and the provider.",
+  llm_model_not_found:
+    "The provider does not know the model. Check the model name and the provider.",
   invalid_llm_output:
     "The model, or a custom LLM client, returned output that does not match the pass's schema, or a reply cut off at `max_tokens`. Raise `max_tokens`, use another model, or fix the client.",
   invalid_prompt_template:
@@ -98,7 +100,8 @@ export const HINTS = {
     "The TigerGraph credentials are missing or were rejected. Supply a valid token or secret with `TIGERMEM_TG_TOKEN` or `TIGERMEM_TG_SECRET` (or `token`/`secret` store options), then reconnect. Keep credentials out of source code and error reports.",
   plan_limit:
     "The TigerGraph account reached a plan or quota limit, so a retry fails too. Tell the user: wait for the limit to reset, or change the plan.",
-  unsupported_store_version: "Upgrade TigerGraph to at least the version named in the error, then reconnect.",
+  unsupported_store_version:
+    "Upgrade TigerGraph to at least the version named in the error, then reconnect.",
   database_not_found:
     "The graph named in the connection settings does not exist: the server has no graph of that name, or read-only mode found no store file to open. Correct `TIGERMEM_TG_GRAPH` or the database path, or ask the user to create that graph, then reconnect.",
   wrong_engine:
@@ -115,11 +118,45 @@ export const HINTS = {
     "A write is larger than the store accepts. Split large property values or text, or the write into smaller calls. Do not cut data without asking the user.",
   write_conflict:
     "A concurrent write conflicted and the SDK's own retries ran out. Run the same call again: ids are deterministic and inserts are upserts, so a retry does not duplicate anything.",
-  store_busy: "The server timed out or was too busy to take the query. Run the same call again after a moment.",
+  store_busy:
+    "The server timed out or was too busy to take the query. Run the same call again after a moment.",
   connection_lost:
     "The connection to the server dropped during the call, as when a load balancer, NAT, or firewall closes an idle connection or the server restarts. Run the same call again; it opens a new connection. When the message says the write may already be stored, read it back first and run it again only if it is missing.",
   internal_error:
     "An unexpected error reached the CLI or MCP boundary and was not mapped to a specific code. The message keeps the original error with any credentials masked. Report it with the message if it persists.",
+  invalid_input:
+    "An input field or option has an invalid value. Use the message and `field` to locate it and supply the required type, format, or range.",
+  llm_unavailable:
+    "The configured LLM provider or model is unavailable. Check provider configuration and credentials.",
+  entity_not_found:
+    "The requested entity id was not found in the active namespace. Check the id and namespace.",
+  relation_not_found:
+    "The requested relation id was not found in the active namespace. Check the id and namespace.",
+  preference_not_found:
+    "The requested preference id was not found in the active namespace. Check the id and namespace.",
+  decision_not_found:
+    "The requested decision id was not found in the active namespace. Check the id and namespace.",
+  conflict:
+    "The operation conflicts with current state. Review the message and existing resource before retrying.",
+  store_error:
+    "The store reported an error. Check the message and store configuration, then retry if appropriate.",
+  transient_error:
+    "A transient backend error occurred. Retry the operation; if it persists, check store health.",
+  validation_error: "The input failed validation. Use the message and field to correct the value.",
+  unsupported_operation: "This operation is not supported by the configured store or mode.",
+  unsupported_language: "The requested language is not supported. Use a supported language.",
+  unsupported_citation: "The requested citation format or source is not supported.",
+  unknown_relation_type:
+    "The relation type is not known to the schema. Check the schema or use a declared relation type.",
+  unknown_property:
+    "The property is not known to the schema. Check the schema or use a declared property.",
+  unknown_entity_type:
+    "The entity type is not known to the schema. Check the schema or use a declared entity type.",
+  tigervector_not_configured:
+    "TigerVector is not configured for this graph. Configure a TigerGraph vector index before using vector search.",
+  write_disabled: "Writes are disabled for this store or session.",
+  value_below_min: "The value is below the allowed minimum. Increase it to meet the constraint.",
+  value_above_max: "The value is above the allowed maximum. Reduce it to meet the constraint.",
 } as const;
 
 export type ErrorCode = keyof typeof HINTS;
@@ -131,7 +168,8 @@ export const WARNING_HINTS: Readonly<Record<string, string>> = {
     "A relation's type is not in the schema. Use a type the schema lists, or ask the user to add the type to the schema.",
   endpoint_type_violation:
     "A relation endpoint is not one of the types the schema allows. Check the relation's direction and its endpoints.",
-  missing_required_property: "A required property is absent or null. Add the property to the facts.",
+  missing_required_property:
+    "A required property is absent or null. Add the property to the facts.",
   property_type_mismatch:
     "A property value does not match its declared type. Write the value as the declared type.",
   property_rule_violation:
@@ -199,7 +237,7 @@ export const WARNING_HINTS: Readonly<Record<string, string>> = {
   source_unchanged:
     "`insert.text` made no extraction and no writes, because a current, complete version of its `source_id` already holds this exact text, with the same `event_time` and metadata, extracted with the same extraction settings. Pass `force` to extract it again.",
   grammar_missing:
-    "`code.index` skipped files because no grammar is installed for their language. The message names each such language with its file count. Install them with `pip install \"tigermem[code]\"` in Python, or `web-tree-sitter` and the grammar packages of your languages in TypeScript.",
+    '`code.index` skipped files because no grammar is installed for their language. The message names each such language with its file count. Install them with `pip install "tigermem[code]"` in Python, or `web-tree-sitter` and the grammar packages of your languages in TypeScript.',
   code_root_changed:
     "`code.index` retired every file an earlier run indexed, as happens when the same code is indexed from a subfolder or as a `file://` URL, since paths are relative to the root. Index the root the earlier run used. Nothing to fix if the old files are gone on purpose.",
   credential_file_readable:
@@ -266,7 +304,8 @@ export function mcpWarningHints(tools: string): Record<string, string> {
 
 export const STORE_CLOSED_MESSAGE =
   "this store is closed because its last TigerMem closed or close() was called on it; open a new store";
-export const CLOSED_MESSAGE = "this TigerMem is closed; create a new TigerMem to keep using the store";
+export const CLOSED_MESSAGE =
+  "this TigerMem is closed; create a new TigerMem to keep using the store";
 export const CLOSED_WRITE_MESSAGE =
   "this TigerMem was closed while a write was running and the write did not finish; run it again on a new TigerMem";
 export const CLOSED_READ_MESSAGE =
@@ -284,26 +323,33 @@ export const VERSION = "0.1.0";
 const DOCS_URL = "https://github.com/Srizdebnath/tigermem/blob/{ref}/docs/errors.md";
 
 export interface ErrorOptions {
-  code?: ErrorCode;
-  field?: string | null;
+  code?: ErrorCode | undefined;
+  field?: string | null | undefined;
+  hint?: string | null | undefined;
+  retryable?: boolean | null | undefined;
 }
 
 export class TigerMemError extends Error {
   code: ErrorCode;
   field: string | null;
+  private readonly customHint: string | null;
+  private readonly customRetryable: boolean | null;
 
   constructor(message = "", options: ErrorOptions = {}) {
     super(message);
     this.name = new.target.name;
     this.code = options.code ?? "invalid_argument";
     this.field = options.field ?? null;
+    this.customHint = options.hint ?? null;
+    this.customRetryable = options.retryable ?? null;
   }
 
   get hint(): string {
-    return HINTS[this.code];
+    return this.customHint ?? HINTS[this.code];
   }
 
   get retryable(): boolean {
+    if (this.customRetryable !== null) return this.customRetryable;
     return this instanceof TransientError || this.code === "llm_rate_limited";
   }
 
@@ -516,24 +562,26 @@ function maskParams(text: string): string {
   const out: string[] = [];
   let kept = 0;
   PARAM_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = PARAM_RE.exec(text)) !== null) {
+  let match = PARAM_RE.exec(text);
+  while (match !== null) {
     const scan = match.index + match[0].length;
-    let decoded = match[1];
+    let decoded = match[1] ?? "";
     try {
       decoded = decodeURIComponent(decoded);
     } catch {
       // keep raw name if malformed escape
     }
     const name = decoded.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (!SECRET_NAME_RE.test(name)) continue;
-    const rest = text.slice(scan);
-    const valMatch = /^(?:[^&#\s"']|'(?=[^&#\s"]))+/.exec(rest);
-    if (valMatch) {
-      out.push(text.slice(kept, scan), "***");
-      kept = scan + valMatch[0].length;
-      PARAM_RE.lastIndex = kept;
+    if (SECRET_NAME_RE.test(name)) {
+      const rest = text.slice(scan);
+      const valMatch = /^(?:[^&#\s"']|'(?=[^&#\s"]))+/.exec(rest);
+      if (valMatch) {
+        out.push(text.slice(kept, scan), "***");
+        kept = scan + valMatch[0].length;
+        PARAM_RE.lastIndex = kept;
+      }
     }
+    match = PARAM_RE.exec(text);
   }
   out.push(text.slice(kept));
   return out.join("");
@@ -579,7 +627,10 @@ export function redactUris(text: string, ...uris: Array<string | null | undefine
 export function redactSecret(text: string, ...secrets: Array<string | null | undefined>): string {
   let out = redactUrls(text);
   out = out.replace(BEARER_RE, (_, scheme: string) => `${scheme} ***`);
-  out = out.replace(ENV_SECRET_RE, (_, k: string, sep: string, q: string) => `${k}${sep}${q}***${q}`);
+  out = out.replace(
+    ENV_SECRET_RE,
+    (_, k: string, sep: string, q: string) => `${k}${sep}${q}***${q}`,
+  );
   for (const secret of secrets) {
     if (secret) {
       out = out.split(secret).join("***");

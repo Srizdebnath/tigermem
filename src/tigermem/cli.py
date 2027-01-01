@@ -433,172 +433,204 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _dispatch_resource(args: argparse.Namespace, client: Any) -> Any:
-    cmd = args.command
-    if cmd == "insert":
-        if args.insert_kind == "text":
-            text = args.text
-            if text is None and args.file:
-                text = Path(args.file).read_text(encoding="utf-8")
-            if text is None:
-                raise ValueError("Provide either --text or --file")
-            return client.insert.text(
-                text,
-                source_id=args.source_id,
-                event_time=args.event_time,
-                chunking=args.chunking,
-                force=args.force,
-                replace_source=args.replace_source,
-            )
-        return client.insert.facts(**_parse_json_arg(args.json, default={}))
-
-    if cmd == "retrieve":
-        return client.retrieve(
-            args.query,
-            depth=args.depth,
-            max_nodes=args.max_nodes,
-            budget_tokens=args.budget_tokens,
-            as_of=args.as_of,
-            known_at=args.known_at,
-            explain=args.explain,
+def _dispatch_insert(args: argparse.Namespace, client: Any) -> Any:
+    if args.insert_kind == "text":
+        text = args.text
+        if text is None and args.file:
+            text = Path(args.file).read_text(encoding="utf-8")
+        if text is None:
+            raise ValueError("Provide either --text or --file")
+        return client.insert.text(
+            text,
+            source_id=args.source_id,
+            event_time=args.event_time,
+            chunking=args.chunking,
+            force=args.force,
+            replace_source=args.replace_source,
         )
+    return client.insert.facts(**_parse_json_arg(args.json, default={}))
 
-    if cmd == "search":
-        return client.search(args.query, limit=args.limit)
 
-    if cmd == "diff":
-        return client.diff(
-            since=args.since,
-            until=args.until,
-            entity=args.entity,
-            timeline=args.timeline,
+def _dispatch_retrieve(args: argparse.Namespace, client: Any) -> Any:
+    return client.retrieve(
+        args.query,
+        depth=args.depth,
+        max_nodes=args.max_nodes,
+        budget_tokens=args.budget_tokens,
+        as_of=args.as_of,
+        known_at=args.known_at,
+        explain=args.explain,
+    )
+
+
+def _dispatch_search(args: argparse.Namespace, client: Any) -> Any:
+    return client.search(args.query, limit=args.limit)
+
+
+def _dispatch_diff(args: argparse.Namespace, client: Any) -> Any:
+    return client.diff(
+        since=args.since,
+        until=args.until,
+        entity=args.entity,
+        timeline=args.timeline,
+        limit=args.limit,
+    )
+
+
+def _dispatch_entity(args: argparse.Namespace, client: Any) -> Any:
+    res = client.entities
+    if args.action == "get":
+        return res.get(args.id)
+    if args.action == "list":
+        return res.list(type=args.type, limit=args.limit)
+    if args.action == "find":
+        return res.find(args.query, type=args.type, limit=args.limit)
+    if args.action == "create":
+        return res.create(
+            type=args.type,
+            name=args.name,
+            properties=_parse_json_arg(args.properties, default={}),
+        )
+    if args.action == "update":
+        return res.update(args.id, properties=_parse_json_arg(args.properties))
+    if args.action == "retype":
+        return res.retype(args.id, type=args.type)
+    if args.action == "delete":
+        return res.delete(args.id)
+    if args.action == "evidence":
+        return res.evidence(args.id)
+    if args.action == "merges":
+        return res.merges()
+    if args.action == "merge":
+        return res.merge(args.survivor_id, args.absorbed_id, note=args.note)
+    if args.action == "unmerge":
+        return res.unmerge(args.merge_id)
+    raise ValueError("Unsupported command: entity")
+
+
+def _dispatch_relation(args: argparse.Namespace, client: Any) -> Any:
+    res = client.relations
+    if args.action == "get":
+        return res.get(args.id)
+    if args.action == "list":
+        return res.list(
+            type=args.type,
+            from_entity=args.from_entity,
+            to_entity=args.to_entity,
             limit=args.limit,
         )
+    if args.action == "versions":
+        return res.versions(args.id)
+    if args.action == "evidence":
+        return res.evidence(args.id)
+    if args.action == "create":
+        return res.create(
+            from_entity=args.from_entity,
+            type=args.type,
+            to_entity=args.to_entity,
+            properties=_parse_json_arg(args.properties, default={}),
+            event_time=args.event_time,
+        )
+    if args.action == "update":
+        return res.update(args.id, properties=_parse_json_arg(args.properties))
+    if args.action == "correct":
+        return res.correct(args.id, properties=_parse_json_arg(args.properties))
+    if args.action == "end":
+        return res.end(args.id, at=args.at)
+    if args.action == "certify":
+        return res.certify(args.id, by=args.by)
+    if args.action == "delete":
+        return res.delete(args.id)
+    raise ValueError("Unsupported command: relation")
 
-    if cmd == "entity":
-        res = client.entities
-        if args.action == "get":
-            return res.get(args.id)
-        if args.action == "list":
-            return res.list(type=args.type, limit=args.limit)
-        if args.action == "find":
-            return res.find(args.query, type=args.type, limit=args.limit)
-        if args.action == "create":
-            return res.create(
-                type=args.type,
-                name=args.name,
-                properties=_parse_json_arg(args.properties, default={}),
-            )
-        if args.action == "update":
-            return res.update(args.id, properties=_parse_json_arg(args.properties))
-        if args.action == "retype":
-            return res.retype(args.id, type=args.type)
-        if args.action == "delete":
-            return res.delete(args.id)
-        if args.action == "evidence":
-            return res.evidence(args.id)
-        if args.action == "merges":
-            return res.merges()
-        if args.action == "merge":
-            return res.merge(args.survivor_id, args.absorbed_id, note=args.note)
-        if args.action == "unmerge":
-            return res.unmerge(args.merge_id)
 
-    if cmd == "relation":
-        res = client.relations
-        if args.action == "get":
-            return res.get(args.id)
-        if args.action == "list":
-            return res.list(
-                type=args.type,
-                from_entity=args.from_entity,
-                to_entity=args.to_entity,
-                limit=args.limit,
-            )
-        if args.action == "versions":
-            return res.versions(args.id)
-        if args.action == "evidence":
-            return res.evidence(args.id)
-        if args.action == "create":
-            return res.create(
-                from_entity=args.from_entity,
-                type=args.type,
-                to_entity=args.to_entity,
-                properties=_parse_json_arg(args.properties, default={}),
-                event_time=args.event_time,
-            )
-        if args.action == "update":
-            return res.update(args.id, properties=_parse_json_arg(args.properties))
-        if args.action == "correct":
-            return res.correct(args.id, properties=_parse_json_arg(args.properties))
-        if args.action == "end":
-            return res.end(args.id, at=args.at)
-        if args.action == "certify":
-            return res.certify(args.id, by=args.by)
-        if args.action == "delete":
-            return res.delete(args.id)
+def _dispatch_preference(args: argparse.Namespace, client: Any) -> Any:
+    res = client.preferences
+    if args.action == "get":
+        return res.get(args.id)
+    if args.action == "list":
+        return res.list(subject_entity=args.subject_entity, limit=args.limit)
+    if args.action == "versions":
+        return res.versions(args.id)
+    if args.action == "create":
+        return res.create(**_parse_json_arg(args.json))
+    if args.action == "update":
+        return res.update(args.id, **_parse_json_arg(args.json))
+    if args.action == "delete":
+        return res.delete(args.id)
+    raise ValueError("Unsupported command: preference")
 
-    if cmd == "preference":
-        res = client.preferences
-        if args.action == "get":
-            return res.get(args.id)
-        if args.action == "list":
-            return res.list(subject_entity=args.subject_entity, limit=args.limit)
-        if args.action == "versions":
-            return res.versions(args.id)
-        if args.action == "create":
-            return res.create(**_parse_json_arg(args.json))
-        if args.action == "update":
-            return res.update(args.id, **_parse_json_arg(args.json))
-        if args.action == "delete":
-            return res.delete(args.id)
 
-    if cmd == "decision":
-        res = client.decisions
-        if args.action == "get":
-            return res.get(args.id)
-        if args.action == "list":
-            return res.list(actor_entity=args.actor_entity, status=args.status, limit=args.limit)
-        if args.action == "create":
-            return res.create(**_parse_json_arg(args.json))
-        if args.action == "update":
-            return res.update(args.id, **_parse_json_arg(args.json))
-        if args.action == "delete":
-            return res.delete(args.id)
+def _dispatch_decision(args: argparse.Namespace, client: Any) -> Any:
+    res = client.decisions
+    if args.action == "get":
+        return res.get(args.id)
+    if args.action == "list":
+        return res.list(actor_entity=args.actor_entity, status=args.status, limit=args.limit)
+    if args.action == "create":
+        return res.create(**_parse_json_arg(args.json))
+    if args.action == "update":
+        return res.update(args.id, **_parse_json_arg(args.json))
+    if args.action == "delete":
+        return res.delete(args.id)
+    raise ValueError("Unsupported command: decision")
 
-    if cmd == "source":
-        res = client.sources
-        if args.action == "list":
-            return res.list(limit=args.limit)
-        if args.action == "versions":
-            return res.versions(args.source_id)
-        if args.action == "forget":
-            return res.forget(args.source_id, mode=args.mode, dry_run=args.dry_run)
 
-    if cmd == "maintenance":
-        res = client.maintenance
-        if args.action == "decay":
-            return res.decay(half_life_days=args.half_life_days)
-        if args.action == "prune":
-            return res.prune(
-                older_than=args.older_than,
-                min_relevance=args.min_relevance,
-                orphaned=args.orphaned,
-                max_delete=args.max_delete,
-                dry_run=args.dry_run,
-            )
-        if args.action == "duplicate-entities":
-            return res.duplicate_entities()
-        if args.action == "dedupe":
-            return res.dedupe(dry_run=args.dry_run)
-        if args.action == "rename-type":
-            return res.rename_type(args.old_type, args.new_type)
-        if args.action == "migrate-attributes":
-            return res.migrate_attributes(**_parse_json_arg(args.json))
-        if args.action == "doctor":
-            return res.doctor()
+def _dispatch_source(args: argparse.Namespace, client: Any) -> Any:
+    res = client.sources
+    if args.action == "list":
+        return res.list(limit=args.limit)
+    if args.action == "versions":
+        return res.versions(args.source_id)
+    if args.action == "forget":
+        return res.forget(args.source_id, mode=args.mode, dry_run=args.dry_run)
+    raise ValueError("Unsupported command: source")
 
-    raise ValueError(f"Unsupported command: {cmd}")
+
+def _dispatch_maintenance(args: argparse.Namespace, client: Any) -> Any:
+    res = client.maintenance
+    if args.action == "decay":
+        return res.decay(half_life_days=args.half_life_days)
+    if args.action == "prune":
+        return res.prune(
+            older_than=args.older_than,
+            min_relevance=args.min_relevance,
+            orphaned=args.orphaned,
+            max_delete=args.max_delete,
+            dry_run=args.dry_run,
+        )
+    if args.action == "duplicate-entities":
+        return res.duplicate_entities()
+    if args.action == "dedupe":
+        return res.dedupe(dry_run=args.dry_run)
+    if args.action == "rename-type":
+        return res.rename_type(args.old_type, args.new_type)
+    if args.action == "migrate-attributes":
+        return res.migrate_attributes(**_parse_json_arg(args.json))
+    if args.action == "doctor":
+        return res.doctor()
+    raise ValueError("Unsupported command: maintenance")
+
+
+_RESOURCE_DISPATCH = {
+    "insert": _dispatch_insert,
+    "retrieve": _dispatch_retrieve,
+    "search": _dispatch_search,
+    "diff": _dispatch_diff,
+    "entity": _dispatch_entity,
+    "relation": _dispatch_relation,
+    "preference": _dispatch_preference,
+    "decision": _dispatch_decision,
+    "source": _dispatch_source,
+    "maintenance": _dispatch_maintenance,
+}
+
+
+def _dispatch_resource(args: argparse.Namespace, client: Any) -> Any:
+    handler = _RESOURCE_DISPATCH.get(args.command)
+    if handler is None:
+        raise ValueError(f"Unsupported command: {args.command}")
+    return handler(args, client)
 
 
 def _cmd_export_typed_schema(args: argparse.Namespace, settings: GraphSettings) -> int:

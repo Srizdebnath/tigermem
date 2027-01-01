@@ -8,10 +8,11 @@ Guarantees:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
 import re
-from typing import Any, Collection, Literal, Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from tigermem.extraction.llm_extractor import LLMClient, map_llm_error
 
@@ -194,13 +195,15 @@ async def handle_contradiction(
 
         # Strictly bounded: AT MOST 1 LLM call per new rival relation.
         rival_summaries = "\n".join(
-            f"- id={r.id}: ({r.from_id}) -[{r.type}]-> ({r.to_id}) event_time={r.event_time!r} certified={bool(r.certified)}"
+            f"- id={r.id}: ({r.from_id}) -[{r.type}]-> ({r.to_id}) "
+            f"event_time={r.event_time!r} certified={bool(r.certified)}"
             for r in rivals
         )
         prompt = (
             "Judge whether the new relation contradicts/supersedes the existing rival relation(s) "
             "or can coexist with them.\n"
-            f"New relation: ({new_rel.from_id}) -[{new_rel.type}]-> ({new_rel.to_id}) event_time={new_rel.event_time!r}\n"
+            f"New relation: ({new_rel.from_id}) -[{new_rel.type}]-> ({new_rel.to_id}) "
+            f"event_time={new_rel.event_time!r}\n"
             f"Existing rival relation(s):\n{rival_summaries}\n"
             'Reply as strict JSON: {"verdict": "supersede"|"contradicts"|"coexist"|"duplicate", "reason": str}.'
         )
@@ -243,8 +246,7 @@ async def handle_contradiction(
             if rival.certified:
                 result.blocked_certified_ids.append(rival.id)
                 msg = (
-                    f"Cannot supersede certified relation '{rival.id}' "
-                    f"({rival.from_id}, {rival.type}, {rival.to_id})."
+                    f"Cannot supersede certified relation '{rival.id}' ({rival.from_id}, {rival.type}, {rival.to_id})."
                 )
                 if raise_on_certified:
                     raise RelationCertifiedError(

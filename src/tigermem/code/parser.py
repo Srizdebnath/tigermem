@@ -12,9 +12,10 @@ import ast
 import fnmatch
 import importlib
 import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 _LANGUAGES_PATH = Path(__file__).with_name("languages.json")
 
@@ -243,7 +244,9 @@ class _PythonAstVisitor(ast.NodeVisitor):
         for alias in node.names:
             self.imports.append(alias.name)
             self.edges.append(
-                CodeEdge(from_id=owner, edge_type="IMPORTS", to_name=alias.name, file_path=self.file_path, line=node.lineno)
+                CodeEdge(
+                    from_id=owner, edge_type="IMPORTS", to_name=alias.name, file_path=self.file_path, line=node.lineno
+                )
             )
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
@@ -284,7 +287,13 @@ class _PythonAstVisitor(ast.NodeVisitor):
             base_name = _dotted_name(base)
             if base_name:
                 self.edges.append(
-                    CodeEdge(from_id=sym_id, edge_type="EXTENDS", to_name=base_name, file_path=self.file_path, line=node.lineno)
+                    CodeEdge(
+                        from_id=sym_id,
+                        edge_type="EXTENDS",
+                        to_name=base_name,
+                        file_path=self.file_path,
+                        line=node.lineno,
+                    )
                 )
 
         self.scope_stack.append((qname, sym_id, "class"))
@@ -338,7 +347,14 @@ class _PythonAstVisitor(ast.NodeVisitor):
                     )
                 )
                 self.edges.append(
-                    CodeEdge(from_id=sym_id, edge_type="EXPOSES", to_name=ep_id, to_id=ep_id, file_path=self.file_path, line=dec.lineno)
+                    CodeEdge(
+                        from_id=sym_id,
+                        edge_type="EXPOSES",
+                        to_name=ep_id,
+                        to_id=ep_id,
+                        file_path=self.file_path,
+                        line=dec.lineno,
+                    )
                 )
 
         self.scope_stack.append((qname, sym_id, kind))
@@ -425,7 +441,9 @@ def _load_tree_sitter_language(spec: LanguageSpec) -> Any:
         ) from exc
 
 
-def parse_with_tree_sitter(source: str, file_path: str, spec: LanguageSpec, *, is_test_file: bool = False) -> CodeFileIndex:
+def parse_with_tree_sitter(
+    source: str, file_path: str, spec: LanguageSpec, *, is_test_file: bool = False
+) -> CodeFileIndex:
     """Parse source code with optional ``tree-sitter`` using rules from ``languages.json``."""
     parser = _load_tree_sitter_language(spec)
     source_bytes = source.encode("utf-8")
@@ -513,12 +531,16 @@ def parse_with_tree_sitter(source: str, file_path: str, spec: LanguageSpec, *, i
         if ntype in construct_types:
             callee = find_name(node)
             if callee:
-                edges.append(CodeEdge(from_id=owner_id, edge_type="CONSTRUCTS", to_name=callee, file_path=file_path, line=line))
+                edges.append(
+                    CodeEdge(from_id=owner_id, edge_type="CONSTRUCTS", to_name=callee, file_path=file_path, line=line)
+                )
         elif ntype in call_types:
             fn_node = node.child_by_field_name("function") if hasattr(node, "child_by_field_name") else None
             callee = node_text(fn_node) if fn_node is not None else find_name(node)
             if callee:
-                edges.append(CodeEdge(from_id=owner_id, edge_type="CALLS", to_name=callee, file_path=file_path, line=line))
+                edges.append(
+                    CodeEdge(from_id=owner_id, edge_type="CALLS", to_name=callee, file_path=file_path, line=line)
+                )
 
         for child in node.children:
             walk(child, owner_id, owner_qname)

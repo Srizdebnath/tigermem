@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 import pytest
 
@@ -279,7 +280,9 @@ def test_llm_extractor_structured_and_custom_instructions() -> None:
     assert calls == 4
     assert len(bundle.entities) == 2
     assert bundle.relations[0].type == "CREATED"
-    assert verify_quote_offset(text, bundle.relations[0].quote, bundle.relations[0].start_offset, bundle.relations[0].end_offset)
+    assert verify_quote_offset(
+        text, bundle.relations[0].quote, bundle.relations[0].start_offset, bundle.relations[0].end_offset
+    )
     assert "Always use canonical person names." in fake.calls[0]["prompt"]
 
 

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable
 from contextlib import AbstractAsyncContextManager
 from typing import Any, NamedTuple, Protocol, TypeVar, runtime_checkable
 
-from .models import CypherResult, Extraction, JsonValue, ParsedDocument
+from .models import Extraction, ParsedDocument
 
 __all__ = [
+    "STORE_METHODS",
     "Embedder",
     "EmbeddingVectors",
     "Extractor",
@@ -16,7 +17,6 @@ __all__ = [
     "Provider",
     "RerankScores",
     "Reranker",
-    "STORE_METHODS",
     "StorePlan",
 ]
 
@@ -72,157 +72,181 @@ class GraphPrimitives(Protocol):
     async def run_cypher(
         self,
         query: str,
-        params: Mapping[str, JsonValue] | None = None,
+        params: dict[str, Any] | None = None,
         *,
         timeout: float | None = None,
-        max_rows: int | None = None,
-    ) -> CypherResult:
-        """Execute a single Cypher statement and return its rows."""
+        max_rows: int = 1000,
+    ) -> list[dict[str, Any]]:
+        """Execute a single read-only Cypher statement and return its rows."""
         ...
 
-    async def get_node(self, ns: str, label: str, id: str, /) -> dict[str, Any] | None:
+    async def get_node(self, ns: str, label: str, node_id: str) -> dict[str, Any] | None:
         """Read one node's properties by id, or None when absent."""
         ...
 
-    async def node_exists(self, ns: str, label: str, id: str, /) -> bool:
+    async def node_exists(self, ns: str, label: str, node_id: str) -> bool:
         """Report whether a node exists."""
         ...
 
-    async def lock_node(self, ns: str, label: str, id: str, /) -> None:
+    def lock_node(self, ns: str, label: str, node_id: str) -> AbstractAsyncContextManager[None]:
         """Acquire a write lock on a node; no-op on auto-commit stores."""
         ...
 
     async def upsert_node(
-        self, ns: str, label: str, id: str, props: dict[str, Any], /, *, extra_label: str | None = None
-    ) -> None:
+        self,
+        ns: str,
+        label: str,
+        node_id: str,
+        props: dict[str, Any] | None = None,
+        *,
+        extra_label: str | None = None,
+    ) -> dict[str, Any]:
         """Merge one node by id and set its properties."""
         ...
 
-    async def upsert_nodes(
-        self, ns: str, label: str, rows: list[tuple[str, dict[str, Any]]], /, *, extra_label: str | None = None
-    ) -> None:
-        """Merge multiple nodes of one label from (id, props) rows."""
+    async def upsert_nodes(self, ns: str, nodes: Iterable[dict[str, Any]]) -> int:
+        """Merge multiple nodes from dicts carrying label, id, props, and optional extra_label."""
         ...
 
-    async def remove_node_label(self, ns: str, label: str, id: str, drop_label: str, /) -> None:
+    async def remove_node_label(self, ns: str, label: str, node_id: str, extra_label: str) -> bool:
         """Remove a secondary label from a node."""
         ...
 
     async def match_nodes(
         self,
         ns: str,
-        label: str,
-        /,
+        label: str | None = None,
         *,
-        equals: dict[str, Any] | None = None,
-        any_of: dict[str, Any] | None = None,
+        where: dict[str, Any] | None = None,
+        id_gt: str | None = None,
         skip: int = 0,
         limit: int = 1000,
-        id_gt: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Read one page of nodes matching exact or any-of property filters."""
+        """Read one page of nodes matching exact property filters."""
         ...
 
-    async def count_nodes_in_ns(self, ns: str, label: str, /) -> int:
-        """Count nodes of one label in a namespace."""
+    async def count_nodes_in_ns(self, ns: str, label: str | None = None) -> int:
+        """Count nodes in a namespace, optionally restricted to one label."""
         ...
 
-    async def count_edge_versions_in_ns(self, ns: str, /) -> dict[tuple[str, str, bool], int]:
-        """Count edges in a namespace grouped by (from_label, to_label, is_current)."""
+    async def count_nodes_by_ns(self, label: str | None = None) -> dict[str, int]:
+        """Count nodes per namespace, optionally restricted to one label."""
         ...
 
-    async def count_nodes_by_ns(self, label: str, /) -> dict[str, int]:
-        """Count nodes of one label per namespace."""
+    async def delete_node(self, ns: str, label: str, node_id: str) -> bool:
+        """Detach-delete one node by id and return whether it existed."""
         ...
 
-    async def delete_node(self, ns: str, label: str, id: str, /) -> None:
-        """Detach-delete one node by id."""
+    async def delete_nodes(self, ns: str, label: str, node_ids: Iterable[str]) -> int:
+        """Detach-delete multiple nodes by id and return count deleted."""
         ...
 
-    async def delete_nodes(self, ns: str, label: str, ids: list[str], /) -> None:
-        """Detach-delete multiple nodes by id."""
-        ...
-
-    async def delete_nodes_by(self, ns: str, label: str, /, *, equals: dict[str, Any]) -> int:
+    async def delete_nodes_by(
+        self,
+        ns: str,
+        label: str | None = None,
+        *,
+        where: dict[str, Any] | None = None,
+    ) -> int:
         """Detach-delete nodes matching exact property values and return count deleted."""
         ...
 
     async def create_edge(
         self,
         ns: str,
-        type: str,
+        edge_type: str,
+        edge_id: str,
         from_label: str,
         from_id: str,
         to_label: str,
         to_id: str,
-        props: dict[str, Any],
-        /,
-    ) -> bool:
-        """Create or update a directed typed edge and return whether both endpoints existed."""
+        props: dict[str, Any] | None = None,
+        *,
+        revision: int = 1,
+        is_current: bool = True,
+    ) -> dict[str, Any]:
+        """Create or update a directed typed edge revision and return the stored row."""
         ...
 
-    async def create_edges(
-        self, ns: str, from_label: str, to_label: str, rows: list[tuple[str, str, str, dict[str, Any]]], /
-    ) -> None:
-        """Create or update multiple edges from (type, from_id, to_id, props) rows."""
+    async def create_edges(self, ns: str, edges: Iterable[dict[str, Any]]) -> int:
+        """Create or update multiple edges and return count written."""
         ...
 
-    async def get_current_edge(self, ns: str, id: str, /) -> dict[str, Any] | None:
+    async def get_current_edge(self, ns: str, edge_id: str) -> dict[str, Any] | None:
         """Read the current version of an edge by id, or None."""
         ...
 
-    async def list_edge_versions(self, ns: str, id: str, /) -> list[dict[str, Any]]:
+    async def list_edge_versions(self, ns: str, edge_id: str) -> list[dict[str, Any]]:
         """Read every stored revision of an edge by id."""
         ...
 
-    async def update_current_edge(self, ns: str, id: str, props: dict[str, Any], /) -> None:
+    async def update_current_edge(
+        self,
+        ns: str,
+        edge_id: str,
+        props: dict[str, Any],
+        *,
+        is_current: bool | None = None,
+    ) -> dict[str, Any] | None:
         """Update properties on the current version of an edge."""
         ...
 
-    async def delete_edges(self, ns: str, id: str, revisions: list[int] | None = None, /) -> int:
+    async def delete_edges(
+        self,
+        ns: str,
+        edge_id: str,
+        *,
+        revisions: Iterable[int] | None = None,
+    ) -> int:
         """Delete all revisions of an edge or only the specified revisions."""
         ...
 
     async def match_edges(
         self,
         ns: str,
-        /,
         *,
-        from_label: str,
+        from_label: str | None = None,
         to_label: str | None = None,
-        type: str | None = None,
+        edge_type: str | None = None,
         from_id: str | None = None,
         to_id: str | None = None,
-        from_in: list[str] | None = None,
-        to_in: list[str] | None = None,
-        current_only: bool = False,
-        equals: dict[str, Any] | None = None,
+        current_only: bool = True,
+        where: dict[str, Any] | None = None,
+        id_gt: str | None = None,
         skip: int = 0,
         limit: int = 1000,
-        id_gt: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Read one page of edges between labels."""
+        """Read one page of edges matching the supplied filters."""
         ...
 
-    async def count_edges_by_ns(
-        self, from_label: str, to_label: str, /, *, current_only: bool = False
-    ) -> dict[str, int]:
-        """Count edges between two labels grouped by namespace."""
+    async def count_edges_by_ns(self, *, current_only: bool = True) -> dict[str, int]:
+        """Count edges per namespace, optionally counting only current versions."""
+        ...
+
+    async def count_edge_versions_in_ns(self, ns: str) -> int:
+        """Count every edge revision in a namespace."""
         ...
 
     async def child_nodes(
         self,
         ns: str,
-        parent_label: str,
-        parent_id: str,
-        edge_type: str,
-        child_label: str,
-        /,
+        from_label: str,
+        from_id: str,
+        *,
+        edge_type: str | None = None,
+        current_only: bool = True,
     ) -> list[dict[str, Any]]:
-        """Read nodes reachable from parent along edge_type."""
+        """Read nodes reachable from a parent along outgoing edges."""
         ...
 
-    async def delete_edges_touching_by_type(self, ns: str, label: str, id: str, type: str, /) -> None:
+    async def delete_edges_touching_by_type(
+        self,
+        ns: str,
+        node_id: str,
+        edge_type: str,
+        *,
+        label: str | None = None,
+    ) -> int:
         """Delete every edge of one type into or out of a node."""
         ...
 
@@ -233,7 +257,11 @@ class GraphStore(GraphPrimitives, Protocol):
         """Ensure schema, constraints, and required queries/indexes are installed."""
         ...
 
-    def transaction(self) -> AbstractAsyncContextManager[GraphPrimitives]:
+    async def close(self) -> None:
+        """Release backend resources; idempotent."""
+        ...
+
+    def transaction(self) -> AbstractAsyncContextManager[None]:
         """Group writes in a transaction or atomic batch context."""
         ...
 

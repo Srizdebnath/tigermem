@@ -12,8 +12,8 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assertReadOnlyCypher, isReadOnlyCypher } from "../src/cypherGuard.ts";
-import { ValidationError, maskUri, redactSecret, redactUrls } from "../src/errors.ts";
+import { assertReadOnlyCypher, isReadOnlyCypher } from "../src/cypherGuard.js";
+import { ValidationError, maskUri, redactSecret, redactUrls } from "../src/errors.js";
 import {
   MAX_ID_BYTES,
   MAX_JSON_DEPTH,
@@ -29,7 +29,7 @@ import {
   requireCleanJson,
   requireIdSize,
   requireJsonDepth,
-} from "../src/ids.ts";
+} from "../src/ids.js";
 
 // --- Deterministic PRNG (Mulberry32) ---
 
@@ -184,10 +184,7 @@ describe("hardening: ids.ts", () => {
     assert.equal(entityId("language", "C++"), "language:c-plus-plus");
     assert.equal(entityId("language", "C#"), "language:c-sharp");
     assert.equal(entityId("language", ".NET"), "language:dot-net");
-    assert.equal(
-      new Set(["C", "C++", "C#", ".NET"].map((s) => entityId("language", s))).size,
-      4,
-    );
+    assert.equal(new Set(["C", "C++", "C#", ".NET"].map((s) => entityId("language", s))).size, 4);
 
     const base = entityId("company", "Acme");
     assert.equal(entityId("company", "The Acme"), base);
@@ -303,7 +300,10 @@ describe("hardening: ids.ts", () => {
     assert.doesNotThrow(() => requireCleanJson("props", { ok: MAX_SAFE_INTEGER }));
     assert.doesNotThrow(() => requireCleanJson("props", { ok: -MAX_SAFE_INTEGER }));
     assert.throws(() => requireCleanJson("props", { big: MAX_SAFE_INTEGER + 1 }), ValidationError);
-    assert.throws(() => requireCleanJson("props", { big: -(MAX_SAFE_INTEGER + 1) }), ValidationError);
+    assert.throws(
+      () => requireCleanJson("props", { big: -(MAX_SAFE_INTEGER + 1) }),
+      ValidationError,
+    );
   });
 });
 

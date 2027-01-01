@@ -1,4 +1,4 @@
-import { FIND_HINT, ValidationError } from "./errors.ts";
+import { FIND_HINT, ValidationError } from "./errors.js";
 
 export const MAX_JSON_DEPTH = 64;
 export const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
@@ -34,61 +34,67 @@ const BLAKE2B_SIGMA = [
 
 const MASK64 = 0xffffffffffffffffn;
 
+function bigAt(arr: readonly bigint[], idx: number): bigint {
+  return arr[idx] ?? 0n;
+}
+
 function rotr64(x: bigint, n: bigint): bigint {
   return ((x >> n) | (x << (64n - n))) & MASK64;
 }
 
 function blake2bCompress(h: bigint[], block: Uint8Array, t: bigint, isLast: boolean): void {
-  const v = new Array<bigint>(16);
+  const v: bigint[] = new Array<bigint>(16).fill(0n);
   for (let i = 0; i < 8; i += 1) {
-    v[i] = h[i];
-    v[i + 8] = BLAKE2B_IV[i];
+    v[i] = bigAt(h, i);
+    v[i + 8] = bigAt(BLAKE2B_IV, i);
   }
-  v[12] ^= t & MASK64;
-  v[13] ^= (t >> 64n) & MASK64;
-  if (isLast) v[14] ^= MASK64;
+  v[12] = (bigAt(v, 12) ^ (t & MASK64)) & MASK64;
+  v[13] = (bigAt(v, 13) ^ ((t >> 64n) & MASK64)) & MASK64;
+  if (isLast) v[14] = (bigAt(v, 14) ^ MASK64) & MASK64;
 
-  const m = new Array<bigint>(16);
+  const m: bigint[] = new Array<bigint>(16).fill(0n);
   for (let i = 0; i < 16; i += 1) {
     let word = 0n;
     const base = i * 8;
     for (let j = 7; j >= 0; j -= 1) {
-      word = (word << 8n) | BigInt(block[base + j]);
+      word = (word << 8n) | BigInt(block[base + j] ?? 0);
     }
     m[i] = word;
   }
 
   const mix = (a: number, b: number, c: number, d: number, x: bigint, y: bigint): void => {
-    v[a] = (v[a] + v[b] + x) & MASK64;
-    v[d] = rotr64(v[d] ^ v[a], 32n);
-    v[c] = (v[c] + v[d]) & MASK64;
-    v[b] = rotr64(v[b] ^ v[c], 24n);
-    v[a] = (v[a] + v[b] + y) & MASK64;
-    v[d] = rotr64(v[d] ^ v[a], 16n);
-    v[c] = (v[c] + v[d]) & MASK64;
-    v[b] = rotr64(v[b] ^ v[c], 63n);
+    v[a] = (bigAt(v, a) + bigAt(v, b) + x) & MASK64;
+    v[d] = rotr64(bigAt(v, d) ^ bigAt(v, a), 32n);
+    v[c] = (bigAt(v, c) + bigAt(v, d)) & MASK64;
+    v[b] = rotr64(bigAt(v, b) ^ bigAt(v, c), 24n);
+    v[a] = (bigAt(v, a) + bigAt(v, b) + y) & MASK64;
+    v[d] = rotr64(bigAt(v, d) ^ bigAt(v, a), 16n);
+    v[c] = (bigAt(v, c) + bigAt(v, d)) & MASK64;
+    v[b] = rotr64(bigAt(v, b) ^ bigAt(v, c), 63n);
   };
 
   for (let r = 0; r < 12; r += 1) {
-    const s = BLAKE2B_SIGMA[r];
-    mix(0, 4, 8, 12, m[s[0]], m[s[1]]);
-    mix(1, 5, 9, 13, m[s[2]], m[s[3]]);
-    mix(2, 6, 10, 14, m[s[4]], m[s[5]]);
-    mix(3, 7, 11, 15, m[s[6]], m[s[7]]);
-    mix(0, 5, 10, 15, m[s[8]], m[s[9]]);
-    mix(1, 6, 11, 12, m[s[10]], m[s[11]]);
-    mix(2, 7, 8, 13, m[s[12]], m[s[13]]);
-    mix(3, 4, 9, 14, m[s[14]], m[s[15]]);
+    const s = BLAKE2B_SIGMA[r] ?? BLAKE2B_SIGMA[0];
+    if (!s) continue;
+    const mv = (k: number): bigint => bigAt(m, s[k] ?? 0);
+    mix(0, 4, 8, 12, mv(0), mv(1));
+    mix(1, 5, 9, 13, mv(2), mv(3));
+    mix(2, 6, 10, 14, mv(4), mv(5));
+    mix(3, 7, 11, 15, mv(6), mv(7));
+    mix(0, 5, 10, 15, mv(8), mv(9));
+    mix(1, 6, 11, 12, mv(10), mv(11));
+    mix(2, 7, 8, 13, mv(12), mv(13));
+    mix(3, 4, 9, 14, mv(14), mv(15));
   }
 
   for (let i = 0; i < 8; i += 1) {
-    h[i] ^= v[i] ^ v[i + 8];
+    h[i] = (bigAt(h, i) ^ bigAt(v, i) ^ bigAt(v, i + 8)) & MASK64;
   }
 }
 
 export function blake2bHex(input: Uint8Array, digestSize = 12): string {
   const h: bigint[] = [...BLAKE2B_IV];
-  h[0] ^= 0x01010000n ^ BigInt(digestSize);
+  h[0] = (h[0] ?? 0n) ^ 0x01010000n ^ BigInt(digestSize);
 
   const block = new Uint8Array(128);
   let offset = 0;
@@ -109,7 +115,7 @@ export function blake2bHex(input: Uint8Array, digestSize = 12): string {
 
   const out = new Uint8Array(64);
   for (let i = 0; i < 8; i += 1) {
-    let w = h[i];
+    let w = h[i] ?? 0n;
     for (let j = 0; j < 8; j += 1) {
       out[i * 8 + j] = Number(w & 0xffn);
       w >>= 8n;
@@ -117,7 +123,7 @@ export function blake2bHex(input: Uint8Array, digestSize = 12): string {
   }
   let hex = "";
   for (let i = 0; i < digestSize; i += 1) {
-    hex += out[i].toString(16).padStart(2, "0");
+    hex += (out[i] ?? 0).toString(16).padStart(2, "0");
   }
   return hex;
 }
@@ -144,9 +150,15 @@ export function hashParts(...parts: Array<string | null | undefined>): string {
 
 const PROTO_KEY_ERROR = "property and external id keys cannot be '__proto__'";
 const SURROGATE_RE = /[\ud800-\udfff]/;
-const UNSTORABLE_RE = /[\x00\ud800-\udfff]/;
-const CONTROL_RE = /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/;
-const LINE_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]/;
+const unicodeEscape = (hex: string): string => `\\u${hex}`;
+const SURROGATE_RANGE = `${unicodeEscape("d800")}-${unicodeEscape("dfff")}`;
+const UNSTORABLE_RE = new RegExp(`[${unicodeEscape("0000")}${SURROGATE_RANGE}]`);
+const CONTROL_RE = new RegExp(
+  `[${unicodeEscape("0000")}-${unicodeEscape("001f")}${unicodeEscape("007f")}-${unicodeEscape("009f")}${SURROGATE_RANGE}]`,
+);
+const LINE_CONTROL_RE = new RegExp(
+  `[${unicodeEscape("0000")}-${unicodeEscape("0008")}${unicodeEscape("000b")}${unicodeEscape("000c")}${unicodeEscape("000e")}-${unicodeEscape("001f")}${unicodeEscape("007f")}-${unicodeEscape("009f")}${SURROGATE_RANGE}]`,
+);
 const WS_RE = /\s+/g;
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HIDDEN_RE = /[\u00ad\u17b4\u17b5\u200b\u2060\u3164\ufeff\uffa0]/g;
@@ -158,7 +170,8 @@ const HAN_KANA =
 const HAN_KANA_GAP_RE = new RegExp(`(?<=[${HAN_KANA}])\\s+(?=[${HAN_KANA}])`, "gu");
 const LEGAL_SPA_RE = /(?<![^\s,])(?:SpA|S\.[Pp]\.A)\.?$/;
 const APOSTROPHE_RE = /(?<=[\p{L}\p{N}\p{M}_])['\u2019](?=[\p{L}\p{N}_])/gu;
-const DOTTED_RE = /(?:(?<![\p{L}\p{N}\p{M}_])(?<![a-z]\.)|(?<=[\p{L}\p{N}\p{M}_][a-z]\.))(?:[a-z]\.)+[a-z]\.?$/u;
+const DOTTED_RE =
+  /(?:(?<![\p{L}\p{N}\p{M}_])(?<![a-z]\.)|(?<=[\p{L}\p{N}\p{M}_][a-z]\.))(?:[a-z]\.)+[a-z]\.?$/u;
 const LEADING_DOT_SPLIT_RE = /(?<![\p{L}\p{N}\p{M}_.])\.(?=[0-9A-Za-z\x80-\u{10ffff}])/gu;
 const SIGN_RE = /(?<!\S)[-\u2212](?=\d)/g;
 const CAMEL_RE = /(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g;
@@ -258,7 +271,9 @@ function stripInvisible(text: string): string {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+  return (
+    value !== null && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date)
+  );
 }
 
 export function rejectProtoKeys<T>(value: T): T {
@@ -285,9 +300,13 @@ export function rejectProtoKeys<T>(value: T): T {
 export function requireJsonDepth(name: string, value: unknown): void {
   const pending: Array<[unknown, number]> = [[value, 0]];
   while (pending.length > 0) {
-    const [item, depth] = pending.pop()!;
+    const popped = pending.pop();
+    if (!popped) break;
+    const [item, depth] = popped;
     if (depth > MAX_JSON_DEPTH) {
-      throw new ValidationError(`${name} is nested too deeply; keep it under ${MAX_JSON_DEPTH} levels`);
+      throw new ValidationError(
+        `${name} is nested too deeply; keep it under ${MAX_JSON_DEPTH} levels`,
+      );
     }
     if (Array.isArray(item)) {
       for (const child of item) pending.push([child, depth + 1]);
@@ -317,9 +336,12 @@ export function numberText(value: number): string {
 
 function unsafeIntegerError(name: string, key: string | null): ValidationError {
   const target = key === null ? "it" : `'${key}'`;
-  return new ValidationError(`${name} integer is outside the safe range; store ${target} as a string`, {
-    field: key ?? name,
-  });
+  return new ValidationError(
+    `${name} integer is outside the safe range; store ${target} as a string`,
+    {
+      field: key ?? name,
+    },
+  );
 }
 
 export function requireCleanJson(
@@ -330,17 +352,23 @@ export function requireCleanJson(
   key: string | null = null,
 ): void {
   if (depth > MAX_JSON_DEPTH) {
-    throw new ValidationError(`${name} is nested too deeply; keep it under ${MAX_JSON_DEPTH} levels`);
+    throw new ValidationError(
+      `${name} is nested too deeply; keep it under ${MAX_JSON_DEPTH} levels`,
+    );
   }
   if (typeof value === "string") {
     if (isUnstorable(value)) {
-      throw new ValidationError(`${name} values cannot contain NUL or unpaired surrogate characters`);
+      throw new ValidationError(
+        `${name} values cannot contain NUL or unpaired surrogate characters`,
+      );
     }
   } else if (value === null || typeof value === "boolean") {
     return;
   } else if (typeof value === "number") {
     if (!Number.isFinite(value)) {
-      throw new ValidationError(`${name} cannot hold NaN or Infinity; use a finite number or a string`);
+      throw new ValidationError(
+        `${name} cannot hold NaN or Infinity; use a finite number or a string`,
+      );
     }
     if (safeInts && Number.isInteger(value) && Math.abs(value) > MAX_SAFE_INTEGER) {
       throw unsafeIntegerError(name, key);
@@ -373,7 +401,9 @@ export function requireStr(label: string, value: unknown, field?: string): asser
   const last = label.includes(" ") ? label.slice(label.lastIndexOf(" ") + 1) : label;
   const resolvedField = field ?? (last !== "id" ? last : undefined);
   if (typeof value !== "string") {
-    throw new ValidationError(`${label} must be a string, got ${typeName(value)}`, { field: resolvedField });
+    throw new ValidationError(`${label} must be a string, got ${typeName(value)}`, {
+      field: resolvedField,
+    });
   }
   if (isBlank(value)) {
     throw new ValidationError(`${label} cannot be empty`, { field: resolvedField });
@@ -389,14 +419,18 @@ export function requireUnit(label: string, value: unknown, finite = false, field
     throw new ValidationError(`${label} must be a finite number`, { field });
   }
   if (value < 0 || value > 1 || Number.isNaN(value)) {
-    throw new ValidationError(`${label} must be between 0 and 1, got ${numberText(value)}`, { field });
+    throw new ValidationError(`${label} must be between 0 and 1, got ${numberText(value)}`, {
+      field,
+    });
   }
 }
 
 export function requireNamespace(value: unknown): asserts value is string {
   requireStr("namespace", value, "namespace");
   if (value !== value.trim()) {
-    throw new ValidationError("namespace cannot start or end with whitespace", { field: "namespace" });
+    throw new ValidationError("namespace cannot start or end with whitespace", {
+      field: "namespace",
+    });
   }
 }
 
@@ -417,7 +451,9 @@ export function namespaceProblem(value: string): string | null {
 export function requireIdSize(kind: string, oid: string): void {
   const size = textEncoder.encode(oid).length;
   if (size > MAX_ID_BYTES) {
-    throw new ValidationError(`${kind} id is too long (${size} bytes); keep ids under ${MAX_ID_BYTES} bytes`);
+    throw new ValidationError(
+      `${kind} id is too long (${size} bytes); keep ids under ${MAX_ID_BYTES} bytes`,
+    );
   }
 }
 
@@ -435,7 +471,11 @@ export function normalizeSourceText(text: string): string {
 }
 
 export function foldName(value: string): string {
-  return value.normalize("NFKC").replace(/\u0130/g, "i").toLowerCase().normalize("NFKC");
+  return value
+    .normalize("NFKC")
+    .replace(/\u0130/g, "i")
+    .toLowerCase()
+    .normalize("NFKC");
 }
 
 export function preferenceKey(key: string): string {
@@ -479,7 +519,10 @@ function cutLegalSpa(name: string): string {
 
 function canonicalName(entityType: string, name: string): string {
   const cleaned = stripInvisible(name);
-  const stripped = cleaned.replace(TRADE_MARKS_RE, "").replace(/\u0640/g, "").trim();
+  const stripped = cleaned
+    .replace(TRADE_MARKS_RE, "")
+    .replace(/\u0640/g, "")
+    .trim();
   const isOrg = isOrgType(entityType);
   let folded = foldName(isOrg ? cutLegalSpa(stripped) : stripped);
   folded = folded.replace(APOSTROPHE_RE, "");
@@ -490,7 +533,9 @@ function canonicalName(entityType: string, name: string): string {
   const words: string[] = [];
   const parts = folded.split(LEADING_DOT_SPLIT_RE);
   for (let i = 0; i < parts.length; i += 1) {
-    const spelled = spellSymbols(parts[i]);
+    const part = parts[i];
+    if (part === undefined) continue;
+    const spelled = spellSymbols(part);
     const padded = spelled.replace(SYMBOL_RE, " $& ");
     const cleanedPart = padded.replace(PUNCT_KEEP_SYMBOLS_RE, " ").trim();
     const partWords = cleanedPart ? cleanedPart.split(/\s+/) : [];
@@ -503,7 +548,9 @@ function canonicalName(entityType: string, name: string): string {
     if (words.length > 0 && words[0] === "the") {
       words.shift();
     }
-    while (words.length > 1 && ENTITY_SUFFIXES.has(words[words.length - 1])) {
+    while (words.length > 1) {
+      const last = words[words.length - 1];
+      if (last === undefined || !ENTITY_SUFFIXES.has(last)) break;
       words.pop();
     }
   }
@@ -533,13 +580,17 @@ function canonicalIdRaw(eid: string | null): string | null {
 
 export function canonicalEntityId(eid: string): string {
   requireStr("entity id", eid);
-  const canon = canonicalIdRaw(eid)!;
+  const canon = canonicalIdRaw(eid) ?? eid;
   if (!canon.includes(":")) {
-    throw new ValidationError(`entity id must be 'type:name', e.g. 'person:jane', got '${canon}'; ${FIND_HINT}`);
+    throw new ValidationError(
+      `entity id must be 'type:name', e.g. 'person:jane', got '${canon}'; ${FIND_HINT}`,
+    );
   }
   const colon = canon.indexOf(":");
   if (!canon.slice(0, colon).trim() || !canon.slice(colon + 1).trim()) {
-    throw new ValidationError(`entity id must be 'type:name' with a non-empty prefix and name, got '${canon}'`);
+    throw new ValidationError(
+      `entity id must be 'type:name' with a non-empty prefix and name, got '${canon}'`,
+    );
   }
   return canon;
 }
@@ -547,12 +598,18 @@ export function canonicalEntityId(eid: string): string {
 export function normalizeRelType(type: string): string {
   requireStr("relation type", type);
   const step = normalizeText(type).trim().replace(CAMEL_RE, "_").toLowerCase();
-  const underscored = step.replace(NON_IDENT_RE, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  const underscored = step
+    .replace(NON_IDENT_RE, "_")
+    .replace(/^_+|_+$/g, "")
+    .toUpperCase();
   const normalized = normalizeText(underscored.replace(DIGIT_LETTER_RE, "_"));
   if (!normalized) {
-    throw new ValidationError("relation type cannot be empty; use a verb phrase, e.g. 'works at' or 'WORKS_AT'", {
-      field: "type",
-    });
+    throw new ValidationError(
+      "relation type cannot be empty; use a verb phrase, e.g. 'works at' or 'WORKS_AT'",
+      {
+        field: "type",
+      },
+    );
   }
   return normalized;
 }
@@ -563,7 +620,12 @@ export function relationId(fromEntity: string, type: string, toEntity: string): 
   return `relation:${hashParts(canonicalIdRaw(fromEntity), normalizeRelType(type), canonicalIdRaw(toEntity))}`;
 }
 
-export function preferenceId(subjectEntity: string, stance: string, key: string, valueEntity: string): string {
+export function preferenceId(
+  subjectEntity: string,
+  stance: string,
+  key: string,
+  valueEntity: string,
+): string {
   requireStr("subject_entity", subjectEntity);
   requireStr("preference stance", stance);
   requireStr("preference key", key);
@@ -596,7 +658,9 @@ export function sourceVersionId(sourceId: string, contentHashValue: string): str
 
 export function textDigest(text: string, sizes: readonly [number, number] | null = null): string {
   const digest = contentHash(textEncoder.encode(text));
-  return sizes === null ? digest : contentHash(textEncoder.encode(`${digest}:${sizes[0]}:${sizes[1]}`));
+  return sizes === null
+    ? digest
+    : contentHash(textEncoder.encode(`${digest}:${sizes[0]}:${sizes[1]}`));
 }
 
 export function textVersionId(
@@ -675,7 +739,9 @@ export const quoteReltype = quoteLabel;
 
 export function requireIdentifier(name: string, what = "property name"): string {
   if (!IDENT_RE.test(name)) {
-    throw new ValidationError(`${what} '${name}' must be a plain identifier of letters, digits, and underscores`);
+    throw new ValidationError(
+      `${what} '${name}' must be a plain identifier of letters, digits, and underscores`,
+    );
   }
   return name;
 }

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import math
 import re
-from typing import Any, Mapping, Protocol, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 from tigermem.extraction.regex_extractor import (
     ExtractedDecision,
@@ -361,7 +362,12 @@ class LLMExtractor:
                     )
             elif pass_name == "relations":
                 for item in items:
-                    if not isinstance(item, dict) or not item.get("from_name") or not item.get("type") or not item.get("to_name"):
+                    if (
+                        not isinstance(item, dict)
+                        or not item.get("from_name")
+                        or not item.get("type")
+                        or not item.get("to_name")
+                    ):
                         raise LLMExtractionError(
                             "Relation item must include 'from_name', 'type', and 'to_name'.",
                             code="invalid_llm_output",

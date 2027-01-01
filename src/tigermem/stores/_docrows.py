@@ -15,6 +15,7 @@ _FORBIDDEN_KEYS = frozenset({"__proto__", "constructor", "prototype"})
 try:
     from tigermem.errors import StoreError, TransientError, ValidationError  # type: ignore[import-not-found]
 except ImportError:
+
     class _TigerMemStoreBaseError(Exception):
         """Fallback error aligned with tigermem.errors contract."""
 
@@ -209,31 +210,11 @@ def edge_key(edge_id: str, revision: int) -> str:
     return f"{edge_id}{EDGE_KEY_SEP}{revision}"
 
 
-def parse_edge_key(key: str) -> tuple[str, int]:
-    """Parse TMEdge DISCRIMINATOR key `<edge_id>#<revision>`."""
-    edge_id, sep, rev_str = key.rpartition(EDGE_KEY_SEP)
-    if not sep or not edge_id or not rev_str.isdigit():
-        raise StoreError(
-            f"Corrupt TMEdge discriminator key {key!r}.",
-            code="store_error",
-        )
-    rev = int(rev_str)
-    if rev < 1:
-        raise StoreError(
-            f"Corrupt TMEdge revision in discriminator key {key!r}.",
-            code="store_error",
-        )
-    return edge_id, rev
-
-
 def match_props(doc: dict[str, Any], where: dict[str, Any] | None) -> bool:
     """Return True if all key/value filters in `where` match `doc`."""
     if not where:
         return True
-    for k, expected in where.items():
-        if doc.get(k) != expected:
-            return False
-    return True
+    return all(doc.get(k) == expected for k, expected in where.items())
 
 
 _WRITE_KEYWORDS = re.compile(

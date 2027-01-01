@@ -1,5 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/tsconfig",
+  // Single config serves both commands:
+  //   npm run build     -> tsc -p tsconfig.json          (emits dist/)
+  //   npm run typecheck -> tsc --noEmit -p tsconfig.json (no emit)
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -14,7 +17,11 @@
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
-    "noPropertyAccessFromIndexSignature": true,
+    // Dot access is used consistently across the SDK for record-shaped
+    // types (DocObject, Record<string, unknown>); bracket access would be
+    // an stylistic-only alternative, so the flag is relaxed rather than
+    // rewriting ~600 call sites.
+    "noPropertyAccessFromIndexSignature": false,
     "noFallthroughCasesInSwitch": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,

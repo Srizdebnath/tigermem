@@ -35,7 +35,7 @@ class _MockSavannaServer:
         parent = self
 
         class _Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: Any) -> None:
                 return
 
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
@@ -46,7 +46,7 @@ class _MockSavannaServer:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 parent.requests.append(("GET", self.path, dict(self.headers), None))
                 if parent.delay_seconds:
                     time.sleep(parent.delay_seconds)
@@ -67,9 +67,26 @@ class _MockSavannaServer:
                     if parent.attempts_503 < 3:
                         self._send_json(503, {"error": True, "message": "Temporary gateway error"})
                         return
+
+                # Direct vertex/edge RESTPP reads used by optimized store paths.
+                if "/vertices/" in self.path:
+                    status = getattr(parent, "vertex_status", 200)
+                    payload = getattr(parent, "vertex_response", None)
+                    if payload is None:
+                        payload = {"error": False, "results": []}
+                    self._send_json(status, payload)
+                    return
+                if "/edges/" in self.path:
+                    status = getattr(parent, "edges_status", 200)
+                    payload = getattr(parent, "edges_response", None)
+                    if payload is None:
+                        payload = {"error": False, "results": []}
+                    self._send_json(status, payload)
+                    return
+
                 self._send_json(200, {"error": False, "message": "Hello GSQL"})
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
                 raw = self.rfile.read(length).decode("utf-8") if length else "{}"
                 body = json.loads(raw) if raw else {}
@@ -95,7 +112,9 @@ class _MockSavannaServer:
                     return
 
                 if self.path.endswith("/tm_schema_version"):
-                    self._send_json(200, {"error": False, "results": [{"schema_version": 1, "schema_name": "TMNode+TMEdge"}]})
+                    self._send_json(
+                        200, {"error": False, "results": [{"schema_version": 1, "schema_name": "TMNode+TMEdge"}]}
+                    )
                     return
 
                 if self.path.endswith("/tm_match_nodes"):
@@ -274,3 +293,102 @@ class TigerGraphHTTPTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TigerGraphDirectReadHTTPTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.srv = _MockSavannaServer()
+
+    def tearDown(self) -> None:
+        self.srv.close()
+
+    def _client(self, **kwargs: Any) -> TigerGraphHTTPClient:
+        cfg = TigerGraphHTTPConfig(
+            host=f"http://127.0.0.1:{self.srv.port}",
+            graph="tigermem",
+            allow_http=True,
+            retry_backoff_base=0.01,
+            retry_backoff_cap=0.02,
+            **kwargs,
+        )
+        return TigerGraphHTTPClient(cfg)
+
+    def test_get_vertex_happy_path_and_missing(self) -> None:
+        client = self._client(token=self.srv.issued_token, max_retries=0)
+        self.srv.vertex_response = {
+            "error": False,
+            "results": [
+                {
+                    "v_id": "ns1\x1fEntity\x1fperson:ada",
+                    "attributes": {
+                        "ns": "ns1",
+                        "label": "Entity",
+                        "node_id": "person:ada",
+                        "doc": '{"name":"Ada"}',
+                    },
+                }
+            ],
+        }
+        got = client.get_vertex("TMNode", "ns1\x1fEntity\x1fperson:ada")
+        self.assertIsInstance(got, dict)
+        self.assertEqual(got["v_id"], "ns1\x1fEntity\x1fperson:ada")
+        req = self.srv.requests[-1]
+        self.assertEqual(req[0], "GET")
+        self.assertIn("/restpp/graph/tigermem/vertices/TMNode/", req[1])
+        self.assertIn("person%3Aada", req[1])  # encoded PK segment
+
+        self.srv.vertex_response = {"error": False, "results": []}
+        self.assertIsNone(client.get_vertex("TMNode", "missing"))
+
+        # RESTPP-3002 / missing vertex mapped to None
+        self.srv.vertex_status = 404
+        self.srv.vertex_response = {"error": True, "message": "REST-3002 vertex does not exist"}
+        self.assertIsNone(client.get_vertex("TMNode", "missing"))
+
+    def test_get_vertex_propagates_other_errors(self) -> None:
+        client = self._client(token=self.srv.issued_token, max_retries=0)
+        self.srv.vertex_status = 401
+        self.srv.vertex_response = {"error": True, "message": "bad token"}
+        with self.assertRaises(StoreError) as ctx:
+            client.get_vertex("TMNode", "pk")
+        self.assertEqual(ctx.exception.code, "store_auth_failed")
+
+        client2 = self._client(token=self.srv.issued_token, max_retries=0)
+        self.srv.vertex_status = 503
+        self.srv.vertex_response = {"error": True, "message": "Temporary gateway error"}
+        with self.assertRaises(TransientError) as ctx2:
+            client2.get_vertex("TMNode", "pk")
+        self.assertEqual(ctx2.exception.code, "transient_error")
+
+    def test_get_edges_from_happy_path_missing_and_errors(self) -> None:
+        client = self._client(token=self.srv.issued_token, max_retries=0)
+        self.srv.edges_response = {
+            "error": False,
+            "results": [
+                {
+                    "from_id": "ns1\x1fEntity\x1fperson:ada",
+                    "to_id": "ns1\x1fEntity\x1forg:tg",
+                    "attributes": {"edge_key": "rel:1\x1f1", "edge_type": "WORKS_AT"},
+                }
+            ],
+        }
+        edges = client.get_edges_from("TMNode", "ns1\x1fEntity\x1fperson:ada", "TMEdge")
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0]["attributes"]["edge_type"], "WORKS_AT")
+        req = self.srv.requests[-1]
+        self.assertEqual(req[0], "GET")
+        self.assertIn("/restpp/graph/tigermem/edges/TMNode/", req[1])
+        self.assertTrue(req[1].endswith("/TMEdge"))
+
+        self.srv.edges_response = {"error": False, "results": []}
+        self.assertEqual(client.get_edges_from("TMNode", "missing"), [])
+
+        self.srv.edges_status = 404
+        self.srv.edges_response = {"error": True, "message": "REST-3002 vertex does not exist"}
+        self.assertEqual(client.get_edges_from("TMNode", "missing"), [])
+
+        self.srv.edges_status = 401
+        self.srv.edges_response = {"error": True, "message": "bad token"}
+        with self.assertRaises(StoreError) as ctx:
+            client.get_edges_from("TMNode", "pk")
+        self.assertEqual(ctx.exception.code, "store_auth_failed")

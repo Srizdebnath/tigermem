@@ -14,9 +14,10 @@ from __future__ import annotations
 import os
 import subprocess
 from collections import deque
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from ..sync import DEFAULT_EXCLUDES, PathContainmentError, _matches_any, resolve_within_workspace
 from .parser import (
@@ -252,9 +253,7 @@ def index_code(
     for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
         cur_dir = Path(dirpath)
         dirnames[:] = sorted(
-            d
-            for d in dirnames
-            if not _matches_any((cur_dir / d).relative_to(target).as_posix(), exclude_globs)
+            d for d in dirnames if not _matches_any((cur_dir / d).relative_to(target).as_posix(), exclude_globs)
         )
         for fname in sorted(filenames):
             fpath = cur_dir / fname
@@ -357,7 +356,7 @@ def code_impact(
                     engine="gsql",
                     impacted=items,
                 )
-        except Exception as exc:  # noqa: BLE001 — graceful automatic fallback to SDK traversal
+        except Exception as exc:
             fallback_reason = str(exc)
 
     # SDK BFS fallback (also the primary offline engine).
@@ -419,7 +418,14 @@ def code_unused(
     exposed_handlers: set[str] = {ep.handler_id for ep in graph.endpoints}
 
     for edge in graph.edges:
-        if edge.to_id is not None and edge.edge_type in {"CALLS", "CONSTRUCTS", "REFERENCES", "EXTENDS", "IMPLEMENTS", "TESTS"}:
+        if edge.to_id is not None and edge.edge_type in {
+            "CALLS",
+            "CONSTRUCTS",
+            "REFERENCES",
+            "EXTENDS",
+            "IMPLEMENTS",
+            "TESTS",
+        }:
             incoming_targets.add(edge.to_id)
 
     unused: list[CodeSymbol] = []

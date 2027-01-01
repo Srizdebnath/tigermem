@@ -69,7 +69,6 @@ _T = TypeVar("_T")
 _PROTO_KEY_ERROR = "property and external id keys cannot be '__proto__'"
 _ATOMS = frozenset({str, int, float, bool, type(None)})
 
-_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 _UNSTORABLE_RE = re.compile(r"[\x00\ud800-\udfff]")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _LINE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
@@ -77,9 +76,7 @@ _WS_RE = re.compile(r"\s+")
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _HIDDEN_RE = re.compile("[\u00ad\u17b4\u17b5\u200b\u2060\u3164\ufeff\uffa0]")
 _TRADE_MARKS_RE = re.compile("[\u00a9\u00ae\u2120\u2122]")
-_FORMAT_RE = re.compile(
-    "[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]"
-)
+_FORMAT_RE = re.compile("[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]")
 _HAN_KANA = (
     "\u3005\u3007\u3021-\u3029\u3038-\u303b\u3041-\u30ff\u31f0-\u31ff"
     "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af"
@@ -162,10 +159,6 @@ RESERVED_ID_PREFIXES = frozenset(
         "entityembedding",
     }
 )
-
-
-def _has_surrogate(text: str) -> bool:
-    return _SURROGATE_RE.search(text) is not None
 
 
 def _unstorable(text: str) -> bool:
@@ -530,7 +523,9 @@ def relation_id(from_entity: str, type: str, to_entity: str) -> str:
     """Derive deterministic relation id."""
     require_str("from_entity", from_entity)
     require_str("to_entity", to_entity)
-    return f"relation:{hash_parts(_canonical_id_raw(from_entity), normalize_rel_type(type), _canonical_id_raw(to_entity))}"
+    return (
+        f"relation:{hash_parts(_canonical_id_raw(from_entity), normalize_rel_type(type), _canonical_id_raw(to_entity))}"
+    )
 
 
 def preference_id(subject_entity: str, stance: str, key: str, value_entity: str) -> str:
@@ -539,8 +534,11 @@ def preference_id(subject_entity: str, stance: str, key: str, value_entity: str)
     require_str("preference stance", stance)
     require_str("preference key", key)
     require_str("value_entity", value_entity)
-    return (
-        f"preference:{hash_parts(_canonical_id_raw(subject_entity), stance, preference_key(key), _canonical_id_raw(value_entity))}"
+    return "preference:" + hash_parts(
+        _canonical_id_raw(subject_entity),
+        stance,
+        preference_key(key),
+        _canonical_id_raw(value_entity),
     )
 
 
@@ -569,7 +567,7 @@ def source_version_id(source_id: str, content_hash_value: str) -> str:
 
 def text_digest(text: str, sizes: tuple[int, int] | None = None) -> str:
     digest = content_hash(text.encode("utf-8"))
-    return digest if sizes is None else content_hash(f"{digest}:{sizes[0]}:{sizes[1]}".encode("utf-8"))
+    return digest if sizes is None else content_hash(f"{digest}:{sizes[0]}:{sizes[1]}".encode())
 
 
 def text_version_id(source_id: str, text: str, sizes: tuple[int, int] | None = None) -> str:

@@ -13,9 +13,10 @@ import inspect
 import json
 import os
 import unicodedata
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 from .ids import content_hash as _blake2b96_hex
 
@@ -133,10 +134,6 @@ class SyncResult:
     errors: list[dict[str, str]] = field(default_factory=list)
     actions: list[SyncAction] = field(default_factory=list)
     state: SyncState | None = None
-
-    @property
-    def changed_count(self) -> int:
-        return len(self.added) + len(self.updated) + len(self.removed)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -303,7 +300,9 @@ async def _maybe_await(value: Any) -> Any:
     return value
 
 
-def _call_ingest_kwargs(fn: Callable[..., Any], *, text: str, source_id: str, rel_path: str, digest: str) -> dict[str, Any]:
+def _call_ingest_kwargs(
+    fn: Callable[..., Any], *, text: str, source_id: str, rel_path: str, digest: str
+) -> dict[str, Any]:
     """Build keyword arguments matching ``insert.text`` or custom callback."""
     sig = inspect.signature(fn)
     params = sig.parameters
@@ -346,7 +345,11 @@ async def sync_folder_async(
         effective_root = target_dir
 
     if state is None and state_path is not None:
-        state_file = resolve_within_workspace(state_path, effective_root, field="state_path") if workspace_root else Path(state_path)
+        state_file = (
+            resolve_within_workspace(state_path, effective_root, field="state_path")
+            if workspace_root
+            else Path(state_path)
+        )
         current_state = SyncState.load(state_file, workspace=effective_root)
     elif state is not None:
         current_state = state

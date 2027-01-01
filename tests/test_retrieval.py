@@ -38,7 +38,7 @@ class _FakeEmbedder:
             matched = [0.0, 0.0, 0.0]
             for key, vec in self._table.items():
                 if key in low:
-                    matched = [a + b for a, b in zip(matched, vec)]
+                    matched = [a + b for a, b in zip(matched, vec, strict=False)]
             out.append(matched)
         return out
 
@@ -230,17 +230,13 @@ class RetrievalTests(unittest.TestCase):
         self.assertNotIn("rel:alice_works_acme", cur_edges)
 
         # as_of 2025-02-01: alice was at Acme, not Beta.
-        hist = retrieve_from_data(
-            "Alice", nodes, edges, seeds="bm25", depth=1, as_of="2025-02-01T00:00:00Z"
-        )
+        hist = retrieve_from_data("Alice", nodes, edges, seeds="bm25", depth=1, as_of="2025-02-01T00:00:00Z")
         hist_edges = {i.metadata["edge_id"] for i in hist.items if i.kind == "graph"}
         self.assertIn("rel:alice_works_acme", hist_edges)
         self.assertNotIn("rel:alice_works_beta", hist_edges)
 
         # known_at 2025-02-01: Beta relation wasn't ingested yet.
-        known = retrieve_from_data(
-            "Alice", nodes, edges, seeds="bm25", depth=1, known_at="2025-02-01T00:00:00Z"
-        )
+        known = retrieve_from_data("Alice", nodes, edges, seeds="bm25", depth=1, known_at="2025-02-01T00:00:00Z")
         known_edges = {i.metadata["edge_id"] for i in known.items if i.kind == "graph"}
         self.assertIn("rel:alice_works_acme", known_edges)
         self.assertNotIn("rel:alice_works_beta", known_edges)
@@ -278,9 +274,7 @@ class RetrievalTests(unittest.TestCase):
 
     def test_budget_tokens_diversity_and_recency(self) -> None:
         nodes, edges = _sample_graph()
-        res_budget = retrieve_from_data(
-            "Alice", nodes, edges, seeds="bm25", budget_tokens=18, max_passages=1
-        )
+        res_budget = retrieve_from_data("Alice", nodes, edges, seeds="bm25", budget_tokens=18, max_passages=1)
         self.assertLessEqual(res_budget.total_tokens, 18)
         self.assertLessEqual(sum(1 for i in res_budget.items if i.kind == "source"), 1)
 

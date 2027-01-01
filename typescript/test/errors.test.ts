@@ -22,7 +22,7 @@ import {
   redactUrls,
   requireEncodedUserinfo,
   storedDataError,
-} from "../src/errors.ts";
+} from "../src/errors.js";
 
 describe("errors", () => {
   it("provides non-empty hints for every error and warning code", () => {
@@ -85,7 +85,9 @@ describe("errors", () => {
   it("includes violations on ValidationError", () => {
     const err = new ValidationError("strict failure", {
       code: "schema_violation",
-      violations: [{ code: "unknown_entity_type", message: "Widget not in schema", target_type: "Widget" }],
+      violations: [
+        { code: "unknown_entity_type", message: "Widget not in schema", target_type: "Widget" },
+      ],
     });
     const dict = err.toDict() as { violations: Array<{ code: string }> };
     assert.equal(dict.violations.length, 1);
@@ -121,7 +123,9 @@ describe("errors", () => {
   });
 
   it("validates encoded userinfo", () => {
-    assert.doesNotThrow(() => requireEncodedUserinfo("https://user:p%40ss@host.example.com:443/graph"));
+    assert.doesNotThrow(() =>
+      requireEncodedUserinfo("https://user:p%40ss@host.example.com:443/graph"),
+    );
     assert.throws(
       () => requireEncodedUserinfo("https://user:p@ss@host.example.com:443/graph"),
       (err: unknown) => err instanceof ValidationError && err.code === "invalid_setting",

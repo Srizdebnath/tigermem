@@ -12,7 +12,7 @@ import {
   encodeDoc,
   matchProps,
   nodePk,
-} from "./docRows.ts";
+} from "./docRows.js";
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS tm_nodes (
@@ -190,13 +190,21 @@ export class SQLiteStore {
            doc = excluded.doc`,
       )
       .run(pk, ns, label, extra, nodeId, encoded);
-    const row = this.db.prepare("SELECT * FROM tm_nodes WHERE pk = ?").get(pk) as Record<string, unknown>;
+    const row = this.db.prepare("SELECT * FROM tm_nodes WHERE pk = ?").get(pk) as Record<
+      string,
+      unknown
+    >;
     return toNodeRecord(row);
   }
 
   async upsertNodes(
     ns: string,
-    nodes: Array<{ label: string; id: string; props?: DocObject | null; extra_label?: string | null }>,
+    nodes: Array<{
+      label: string;
+      id: string;
+      props?: DocObject | null;
+      extra_label?: string | null;
+    }>,
   ): Promise<number> {
     this.ensureOpen();
     if (nodes.length === 0) return 0;
@@ -214,7 +222,12 @@ export class SQLiteStore {
     return nodes.length;
   }
 
-  async removeNodeLabel(ns: string, label: string, nodeId: string, extraLabel: string): Promise<boolean> {
+  async removeNodeLabel(
+    ns: string,
+    label: string,
+    nodeId: string,
+    extraLabel: string,
+  ): Promise<boolean> {
     this.ensureOpen();
     const pk = nodePk(ns, label, nodeId);
     const info = this.db
@@ -242,7 +255,9 @@ export class SQLiteStore {
       params.push(opts.idGt);
     }
     const rows = this.db
-      .prepare(`SELECT * FROM tm_nodes WHERE ${clauses.join(" AND ")} ORDER BY node_id ASC, label ASC`)
+      .prepare(
+        `SELECT * FROM tm_nodes WHERE ${clauses.join(" AND ")} ORDER BY node_id ASC, label ASC`,
+      )
       .all(...params) as Array<Record<string, unknown>>;
 
     const out: NodeRecord[] = [];
@@ -264,9 +279,13 @@ export class SQLiteStore {
     this.ensureOpen();
     const row = label
       ? (this.db
-          .prepare("SELECT COUNT(*) AS c FROM tm_nodes WHERE ns = ? AND (label = ? OR extra_label = ?)")
+          .prepare(
+            "SELECT COUNT(*) AS c FROM tm_nodes WHERE ns = ? AND (label = ? OR extra_label = ?)",
+          )
           .get(ns, label, label) as { c: number })
-      : (this.db.prepare("SELECT COUNT(*) AS c FROM tm_nodes WHERE ns = ?").get(ns) as { c: number });
+      : (this.db.prepare("SELECT COUNT(*) AS c FROM tm_nodes WHERE ns = ?").get(ns) as {
+          c: number;
+        });
     return Number(row?.c ?? 0);
   }
 
@@ -274,7 +293,9 @@ export class SQLiteStore {
     this.ensureOpen();
     const rows = label
       ? (this.db
-          .prepare("SELECT ns, COUNT(*) AS c FROM tm_nodes WHERE label = ? OR extra_label = ? GROUP BY ns")
+          .prepare(
+            "SELECT ns, COUNT(*) AS c FROM tm_nodes WHERE label = ? OR extra_label = ? GROUP BY ns",
+          )
           .all(label, label) as Array<{ ns: string; c: number }>)
       : (this.db.prepare("SELECT ns, COUNT(*) AS c FROM tm_nodes GROUP BY ns").all() as Array<{
           ns: string;
@@ -288,7 +309,9 @@ export class SQLiteStore {
   async deleteNode(ns: string, label: string, nodeId: string): Promise<boolean> {
     this.ensureOpen();
     const pk = nodePk(ns, label, nodeId);
-    this.db.prepare("DELETE FROM tm_edges WHERE ns = ? AND (from_pk = ? OR to_pk = ?)").run(ns, pk, pk);
+    this.db
+      .prepare("DELETE FROM tm_edges WHERE ns = ? AND (from_pk = ? OR to_pk = ?)")
+      .run(ns, pk, pk);
     const info = this.db.prepare("DELETE FROM tm_nodes WHERE pk = ?").run(pk);
     return Number(info.changes) > 0;
   }
@@ -305,9 +328,16 @@ export class SQLiteStore {
     return Number(info.changes);
   }
 
-  async deleteNodesBy(ns: string, opts: { label?: string; where?: DocObject } = {}): Promise<number> {
+  async deleteNodesBy(
+    ns: string,
+    opts: { label?: string; where?: DocObject } = {},
+  ): Promise<number> {
     this.ensureOpen();
-    const nodes = await this.matchNodes(ns, { label: opts.label, where: opts.where, limit: 1_000_000 });
+    const nodes = await this.matchNodes(ns, {
+      ...(opts.label !== undefined ? { label: opts.label } : {}),
+      ...(opts.where !== undefined ? { where: opts.where } : {}),
+      limit: 1_000_000,
+    });
     if (nodes.length === 0) return 0;
     const pks = nodes.map((n) => n.pk);
     const ph = pks.map(() => "?").join(",");
@@ -338,7 +368,9 @@ export class SQLiteStore {
     const encoded = encodeDoc(props, "props");
     if (isCurrent) {
       this.db
-        .prepare("UPDATE tm_edges SET is_current = 0 WHERE ns = ? AND edge_id = ? AND is_current = 1")
+        .prepare(
+          "UPDATE tm_edges SET is_current = 0 WHERE ns = ? AND edge_id = ? AND is_current = 1",
+        )
         .run(ns, edgeId);
     }
     this.db
@@ -358,8 +390,25 @@ export class SQLiteStore {
            to_id = excluded.to_id,
            doc = excluded.doc`,
       )
-      .run(ek, ns, edgeType, edgeId, revision, isCurrent ? 1 : 0, fromPk, toPk, fromLabel, toLabel, fromId, toId, encoded);
-    const row = this.db.prepare("SELECT * FROM tm_edges WHERE edge_key = ?").get(ek) as Record<string, unknown>;
+      .run(
+        ek,
+        ns,
+        edgeType,
+        edgeId,
+        revision,
+        isCurrent ? 1 : 0,
+        fromPk,
+        toPk,
+        fromLabel,
+        toLabel,
+        fromId,
+        toId,
+        encoded,
+      );
+    const row = this.db.prepare("SELECT * FROM tm_edges WHERE edge_key = ?").get(ek) as Record<
+      string,
+      unknown
+    >;
     return toEdgeRecord(row);
   }
 
@@ -379,10 +428,20 @@ export class SQLiteStore {
   ): Promise<number> {
     this.ensureOpen();
     for (const e of edges) {
-      await this.createEdge(ns, e.type, e.id, e.from_label, e.from_id, e.to_label, e.to_id, e.props, {
-        revision: e.revision,
-        isCurrent: e.is_current,
-      });
+      await this.createEdge(
+        ns,
+        e.type,
+        e.id,
+        e.from_label,
+        e.from_id,
+        e.to_label,
+        e.to_id,
+        e.props,
+        {
+          ...(e.revision !== undefined ? { revision: e.revision } : {}),
+          ...(e.is_current !== undefined ? { isCurrent: e.is_current } : {}),
+        },
+      );
     }
     return edges.length;
   }
@@ -433,7 +492,9 @@ export class SQLiteStore {
   async deleteEdges(ns: string, edgeId: string, revisions?: number[]): Promise<number> {
     this.ensureOpen();
     if (!revisions) {
-      const info = this.db.prepare("DELETE FROM tm_edges WHERE ns = ? AND edge_id = ?").run(ns, edgeId);
+      const info = this.db
+        .prepare("DELETE FROM tm_edges WHERE ns = ? AND edge_id = ?")
+        .run(ns, edgeId);
       return Number(info.changes);
     }
     if (revisions.length === 0) return 0;
@@ -493,7 +554,9 @@ export class SQLiteStore {
       params.push(opts.idGt);
     }
     const rows = this.db
-      .prepare(`SELECT * FROM tm_edges WHERE ${clauses.join(" AND ")} ORDER BY edge_id ASC, revision ASC`)
+      .prepare(
+        `SELECT * FROM tm_edges WHERE ${clauses.join(" AND ")} ORDER BY edge_id ASC, revision ASC`,
+      )
       .all(...params) as Array<Record<string, unknown>>;
 
     const out: EdgeRecord[] = [];
@@ -514,7 +577,9 @@ export class SQLiteStore {
   async countEdgesByNs(currentOnly = true): Promise<Record<string, number>> {
     this.ensureOpen();
     const rows = currentOnly
-      ? (this.db.prepare("SELECT ns, COUNT(*) AS c FROM tm_edges WHERE is_current = 1 GROUP BY ns").all() as Array<{
+      ? (this.db
+          .prepare("SELECT ns, COUNT(*) AS c FROM tm_edges WHERE is_current = 1 GROUP BY ns")
+          .all() as Array<{
           ns: string;
           c: number;
         }>)
@@ -529,7 +594,9 @@ export class SQLiteStore {
 
   async countEdgeVersionsInNs(ns: string): Promise<number> {
     this.ensureOpen();
-    const row = this.db.prepare("SELECT COUNT(*) AS c FROM tm_edges WHERE ns = ?").get(ns) as { c: number };
+    const row = this.db.prepare("SELECT COUNT(*) AS c FROM tm_edges WHERE ns = ?").get(ns) as {
+      c: number;
+    };
     return Number(row?.c ?? 0);
   }
 
@@ -572,11 +639,15 @@ export class SQLiteStore {
       ? (() => {
           const pk = nodePk(ns, label, nodeId);
           return this.db
-            .prepare("DELETE FROM tm_edges WHERE ns = ? AND edge_type = ? AND (from_pk = ? OR to_pk = ?)")
+            .prepare(
+              "DELETE FROM tm_edges WHERE ns = ? AND edge_type = ? AND (from_pk = ? OR to_pk = ?)",
+            )
             .run(ns, edgeType, pk, pk);
         })()
       : this.db
-          .prepare("DELETE FROM tm_edges WHERE ns = ? AND edge_type = ? AND (from_id = ? OR to_id = ?)")
+          .prepare(
+            "DELETE FROM tm_edges WHERE ns = ? AND edge_type = ? AND (from_id = ? OR to_id = ?)",
+          )
           .run(ns, edgeType, nodeId, nodeId);
     return Number(info.changes);
   }

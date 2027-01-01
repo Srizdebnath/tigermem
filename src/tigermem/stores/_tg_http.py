@@ -264,7 +264,7 @@ class TigerGraphHTTPClient:
         )
 
     def _backoff_delay(self, attempt: int) -> float:
-        base = min(self.config.retry_backoff_base * (2 ** attempt), self.config.retry_backoff_cap)
+        base = min(self.config.retry_backoff_base * (2**attempt), self.config.retry_backoff_cap)
         jitter = random.uniform(0.0, base * 0.25)
         return base + jitter
 
@@ -334,7 +334,7 @@ class TigerGraphHTTPClient:
                     time.sleep(self._backoff_delay(attempt))
                     continue
                 raise err from None
-            except (TimeoutError, socket.timeout) as exc:
+            except TimeoutError:
                 err = TransientError(
                     f"TigerGraph request timed out after {eff_timeout}s on {path}.",
                     code="query_failed",
@@ -420,7 +420,13 @@ class TigerGraphHTTPClient:
             )
         except StoreError as exc:
             msg = str(exc).lower()
-            if exc.code == "database_not_found" or "rest-3002" in msg or "does not exist" in msg:
+            if (
+                exc.code == "database_not_found"
+                or "rest-3002" in msg
+                or "does not exist" in msg
+                or "not a valid vertex id" in msg
+                or "invalid vertex id" in msg
+            ):
                 return None
             raise
         results = resp.get("results")
@@ -448,7 +454,13 @@ class TigerGraphHTTPClient:
             )
         except StoreError as exc:
             msg = str(exc).lower()
-            if exc.code == "database_not_found" or "rest-3002" in msg or "does not exist" in msg:
+            if (
+                exc.code == "database_not_found"
+                or "rest-3002" in msg
+                or "does not exist" in msg
+                or "not a valid vertex id" in msg
+                or "invalid vertex id" in msg
+            ):
                 return []
             raise
         results = resp.get("results")

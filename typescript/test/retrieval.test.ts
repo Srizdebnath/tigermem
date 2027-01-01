@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkAnswerableFromData, checkCitations } from "../src/citations.ts";
-import { graphDiffFromData } from "../src/diff.ts";
+import { checkAnswerableFromData, checkCitations } from "../src/citations.js";
+import { graphDiffFromData } from "../src/diff.js";
 import {
   DEFAULT_SKIP_HUBS,
   bm25Scores,
@@ -11,8 +11,8 @@ import {
   searchFromData,
   shortestPathFromData,
   tokenize,
-} from "../src/retrieval.ts";
-import type { GraphEdge, GraphNode } from "../src/retrieval.ts";
+} from "../src/retrieval.js";
+import type { GraphEdge, GraphNode } from "../src/retrieval.js";
 
 function sampleGraph(): { nodes: GraphNode[]; edges: GraphEdge[] } {
   const nodes: GraphNode[] = [
@@ -82,7 +82,10 @@ test("tokenize, estimateTokens, and bm25Scores", () => {
   assert.equal(estimateTokens(""), 0);
   assert.equal(estimateTokens("abcd"), 1);
   assert.equal(estimateTokens("abcde"), 2);
-  const scores = bm25Scores(["alpha"], [tokenize("alpha beta"), tokenize("alpha alpha alpha"), tokenize("gamma")]);
+  const scores = bm25Scores(
+    ["alpha"],
+    [tokenize("alpha beta"), tokenize("alpha alpha alpha"), tokenize("gamma")],
+  );
   assert.ok(scores[1] > scores[0]);
   assert.equal(scores[2], 0);
 });
@@ -105,7 +108,9 @@ test("retrieval synonym seeding, formatting, bitemporal filters, and budget", ()
     depth: 1,
     asOf: "2025-02-01T00:00:00Z",
   });
-  const histIds = new Set(hist.items.filter((i) => i.kind === "graph").map((i) => i.metadata.edge_id));
+  const histIds = new Set(
+    hist.items.filter((i) => i.kind === "graph").map((i) => i.metadata.edge_id),
+  );
   assert.ok(histIds.has("rel:alice_works_acme"));
   assert.ok(!histIds.has("rel:alice_works_beta"));
 
@@ -124,7 +129,13 @@ test("skip_hubs >= 50, search, neighbors, shortest path, citations, and diff", (
   for (let i = 0; i < 52; i++) {
     const nid = `leaf:${String(i).padStart(2, "0")}`;
     hubNodes.push({ id: nid, type: "Leaf", name: `Leaf ${i}` });
-    hubEdges.push({ id: `e:${i}`, from_entity: "hub:0", to_entity: nid, type: "LINKS", revision: 1 });
+    hubEdges.push({
+      id: `e:${i}`,
+      from_entity: "hub:0",
+      to_entity: nid,
+      type: "LINKS",
+      revision: 1,
+    });
   }
   const hubRes = retrieveFromData("Central Hub", hubNodes, hubEdges, { seeds: "bm25", depth: 2 });
   assert.ok(hubRes.skipped_hubs.includes("hub:0"));
@@ -143,10 +154,14 @@ test("skip_hubs >= 50, search, neighbors, shortest path, citations, and diff", (
   const ans = checkAnswerableFromData("Alice Beta", nodes, edges, { terms: ["alice", "beta"] });
   assert.equal(ans.answerable, true);
 
-  const cite = checkCitations("Alice joined Beta Labs [1].", [{ quote: "Alice joined Beta Labs." }], {
-    requireCitations: true,
-    checkOverlap: true,
-  });
+  const cite = checkCitations(
+    "Alice joined Beta Labs [1].",
+    [{ quote: "Alice joined Beta Labs." }],
+    {
+      requireCitations: true,
+      checkOverlap: true,
+    },
+  );
   assert.equal(cite.valid, true);
 
   const diff = graphDiffFromData(nodes, edges, "2025-05-01T00:00:00Z", "2025-07-01T00:00:00Z", {

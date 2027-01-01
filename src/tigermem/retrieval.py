@@ -7,9 +7,10 @@ import math
 import re
 import unicodedata
 from collections import deque
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from .errors import ValidationError
 
@@ -82,7 +83,7 @@ def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
     dot = 0.0
     norm_a = 0.0
     norm_b = 0.0
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=True):
         dot += x * y
         norm_a += x * x
         norm_b += y * y
@@ -210,9 +211,7 @@ def _is_passage_node(node: Mapping[str, Any]) -> bool:
         return True
     if "text" in node and "chunk_id" in node:
         return True
-    if ":chunk:" in _extract_node_id(node):
-        return True
-    return False
+    return ":chunk:" in _extract_node_id(node)
 
 
 def _edge_id(edge: Mapping[str, Any]) -> str:
@@ -707,14 +706,10 @@ def _apply_diversity(
             if not selected:
                 penalty = 0.0
             else:
-                max_sim = max(
-                    _jaccard_tokens(tokens_map[cand.id], tokens_map[prev.id]) for prev in selected
-                )
+                max_sim = max(_jaccard_tokens(tokens_map[cand.id], tokens_map[prev.id]) for prev in selected)
                 penalty = alpha * max_sim * abs(cand.score)
             effective = cand.score - penalty
-            if effective > best_effective or (
-                effective == best_effective and cand.id < remaining[best_idx].id
-            ):
+            if effective > best_effective or (effective == best_effective and cand.id < remaining[best_idx].id):
                 best_effective = effective
                 best_idx = i
                 best_penalty = penalty
@@ -766,6 +761,7 @@ def _format_context(
 
 
 def _call_embedder_sync(embedder: Any, texts: Sequence[str]) -> list[list[float]]:
+    result: Any
     if hasattr(embedder, "embed") and callable(embedder.embed):
         result = embedder.embed(list(texts))
     elif callable(embedder):
@@ -778,6 +774,7 @@ def _call_embedder_sync(embedder: Any, texts: Sequence[str]) -> list[list[float]
 
 
 async def _call_embedder_async(embedder: Any, texts: Sequence[str]) -> list[list[float]]:
+    result: Any
     if hasattr(embedder, "embed") and callable(embedder.embed):
         result = embedder.embed(list(texts))
     elif callable(embedder):
@@ -804,6 +801,241 @@ def _extract_synonyms(schema: Any, synonyms: Mapping[str, Sequence[str]] | None)
                     if sv not in merged[str(k)]:
                         merged[str(k)].append(sv)
     return merged
+
+
+def _seed_scores_without_traversal(
+    *,
+    seeds: str,
+    seed_scores_override: Mapping[str, float] | None,
+    node_map: Mapping[str, Mapping[str, Any]],
+    sorted_node_ids: Sequence[str],
+    query_embedding: Sequence[float] | None,
+    node_embeddings: Mapping[str, Sequence[float]] | None,
+    effective_query_tokens: Sequence[str],
+    node_docs_tokens: Sequence[Sequence[str]],
+) -> dict[str, float]:
+    seed_scores_all: dict[str, float] = {}
+    if seeds == "tigervector":
+        if seed_scores_override is None:
+            raise ValidationError(
+                "seeds='tigervector' requires a GraphStore implementing vector_search().",
+                field="seeds",
+            )
+        for nid, sc in seed_scores_override.items():
+            if nid in node_map and sc > 0.0:
+                seed_scores_all[nid] = float(sc)
+    elif seeds == "embeddings" and query_embedding is not None and node_embeddings is not None:
+        for nid in sorted_node_ids:
+            vec = node_embeddings.get(nid)
+            if vec is not None:
+                sim = _cosine_similarity(query_embedding, vec)
+                if sim > 0.0:
+                    seed_scores_all[nid] = sim
+    else:
+        raw_bm25 = bm25_scores(effective_query_tokens, node_docs_tokens)
+        for nid, sc in zip(sorted_node_ids, raw_bm25, strict=True):
+            if sc > 0.0:
+                seed_scores_all[nid] = sc
+    return seed_scores_all
+
+
+def _collect_passage_items(
+    *,
+    node_map: Mapping[str, Mapping[str, Any]],
+    reachable_set: set[str],
+    skipped_set: set[str],
+    seed_scores: Mapping[str, float],
+    trav_scores: Mapping[str, float],
+    hop_depths: Mapping[str, int],
+    allowed_sources: set[str] | None,
+    ref_ms: int | None,
+    half_life_days: float | None,
+    seeds: str,
+    explain: bool,
+) -> list[RetrievalItem]:
+    passage_candidates: list[RetrievalItem] = []
+    for nid in sorted(reachable_set):
+        node = node_map[nid]
+        if not _is_passage_node(node):
+            continue
+        if allowed_sources:
+            nsid = node.get("source_id")
+            if isinstance(nsid, str) and nsid not in allowed_sources:
+                continue
+        text = str(node.get("text") or _extract_node_text(node)).strip()
+        if not text:
+            continue
+        ts_ms = parse_timestamp_ms(node.get("event_time") or node.get("created_at"))
+        rec = _recency_factor(ts_ms, reference_ms=ref_ms, half_life_days=half_life_days)
+        seed_sc = seed_scores.get(nid, 0.0)
+        trav_sc = trav_scores.get(nid, 0.0)
+        base_sc = trav_sc * rec
+        parts = (
+            ScoreParts(
+                seed_score=seed_sc,
+                traversal_score=trav_sc,
+                rerank_score=0.0,
+                recency_factor=rec,
+                diversity_penalty=0.0,
+                total_score=base_sc,
+                seed_method=seeds,
+                hop_distance=hop_depths.get(nid, 0),
+                hub_skipped=nid in skipped_set,
+            )
+            if explain
+            else None
+        )
+        passage_candidates.append(
+            RetrievalItem(
+                kind="source",
+                id=nid,
+                text=_normalize_text(text),
+                score=base_sc,
+                tokens=estimate_tokens(text),
+                metadata={
+                    "source_id": node.get("source_id"),
+                    "chunk_id": node.get("chunk_id") or nid,
+                    "type": _extract_node_type(node),
+                },
+                score_parts=parts,
+            )
+        )
+    return passage_candidates
+
+
+def _collect_fact_items(
+    *,
+    visible_edges: Sequence[Mapping[str, Any]],
+    node_map: Mapping[str, Mapping[str, Any]],
+    reachable_set: set[str],
+    skipped_set: set[str],
+    seed_scores: Mapping[str, float],
+    trav_scores: Mapping[str, float],
+    hop_depths: Mapping[str, int],
+    allowed_types: set[str] | None,
+    ref_ms: int | None,
+    half_life_days: float | None,
+    seeds: str,
+    explain: bool,
+    depth: int,
+) -> list[RetrievalItem]:
+    fact_candidates: list[RetrievalItem] = []
+    seen_edges: set[tuple[str, int]] = set()
+    for edge in visible_edges:
+        u = _edge_from(edge)
+        v = _edge_to(edge)
+        if u in skipped_set or v in skipped_set:
+            continue
+        if u not in reachable_set and v not in reachable_set:
+            continue
+        if allowed_types:
+            u_type = _extract_node_type(node_map.get(u, {})).lower()
+            v_type = _extract_node_type(node_map.get(v, {})).lower()
+            if u_type not in allowed_types and v_type not in allowed_types:
+                continue
+        eid = _edge_id(edge)
+        rev = int(edge.get("revision", 1))
+        if (eid, rev) in seen_edges:
+            continue
+        seen_edges.add((eid, rev))
+        text = _edge_text(edge, node_map)
+        ts_ms = _edge_valid_from_ms(edge) or _edge_known_at_ms(edge)
+        rec = _recency_factor(ts_ms, reference_ms=ref_ms, half_life_days=half_life_days)
+        seed_sc = max(seed_scores.get(u, 0.0), seed_scores.get(v, 0.0))
+        trav_sc = max(trav_scores.get(u, 0.0), trav_scores.get(v, 0.0))
+        hop = min(hop_depths.get(u, depth + 1), hop_depths.get(v, depth + 1))
+        base_sc = trav_sc * rec
+        parts = (
+            ScoreParts(
+                seed_score=seed_sc,
+                traversal_score=trav_sc,
+                rerank_score=0.0,
+                recency_factor=rec,
+                diversity_penalty=0.0,
+                total_score=base_sc,
+                seed_method=seeds,
+                hop_distance=hop,
+                hub_skipped=(u in skipped_set or v in skipped_set),
+            )
+            if explain
+            else None
+        )
+        fact_candidates.append(
+            RetrievalItem(
+                kind="graph",
+                id=f"{eid}#{rev}" if eid else f"{u}->{v}#{rev}",
+                text=text,
+                score=base_sc,
+                tokens=estimate_tokens(text),
+                metadata={
+                    "edge_id": eid,
+                    "revision": rev,
+                    "from_entity": u,
+                    "to_entity": v,
+                    "type": _edge_type(edge),
+                    "is_current": edge.get("is_current", True),
+                    "valid_from": edge.get("valid_from") or edge.get("event_time"),
+                    "valid_to": edge.get("valid_to"),
+                },
+                score_parts=parts,
+            )
+        )
+    return fact_candidates
+
+
+def _with_rerank_score(item: RetrievalItem, rerank_score: float, new_score: float) -> RetrievalItem:
+    new_parts = None
+    if item.score_parts is not None:
+        new_parts = ScoreParts(
+            seed_score=item.score_parts.seed_score,
+            traversal_score=item.score_parts.traversal_score,
+            rerank_score=rerank_score,
+            recency_factor=item.score_parts.recency_factor,
+            diversity_penalty=0.0,
+            total_score=new_score,
+            seed_method=item.score_parts.seed_method,
+            hop_distance=item.score_parts.hop_distance,
+            hub_skipped=item.score_parts.hub_skipped,
+        )
+    return RetrievalItem(
+        kind=item.kind,
+        id=item.id,
+        text=item.text,
+        score=new_score,
+        tokens=item.tokens,
+        metadata=item.metadata,
+        score_parts=new_parts,
+    )
+
+
+def _apply_rerank(
+    all_candidates: list[RetrievalItem],
+    *,
+    rerank: str,
+    effective_query_tokens: Sequence[str],
+    query_embedding: Sequence[float] | None,
+    node_embeddings: Mapping[str, Sequence[float]] | None,
+    edge_embeddings: Mapping[str, Sequence[float]] | None,
+) -> list[RetrievalItem]:
+    updated: list[RetrievalItem] = []
+    if rerank == "lexical" and all_candidates:
+        rerank_vals = bm25_scores(effective_query_tokens, [tokenize(item.text) for item in all_candidates])
+        for item, rr in zip(all_candidates, rerank_vals, strict=True):
+            rec = item.score_parts.recency_factor if item.score_parts else 1.0
+            new_score = (item.score + rr) if rec == 1.0 else (item.score + rr * rec)
+            updated.append(_with_rerank_score(item, rr, new_score))
+        return updated
+    if rerank == "embeddings" and query_embedding is not None and all_candidates:
+        for item in all_candidates:
+            vec = (
+                (node_embeddings or {}).get(item.id) if item.kind == "source" else (edge_embeddings or {}).get(item.id)
+            )
+            rr = _cosine_similarity(query_embedding, vec) if vec is not None else 0.0
+            rec = item.score_parts.recency_factor if item.score_parts else 1.0
+            new_score = item.score + max(0.0, rr) * rec
+            updated.append(_with_rerank_score(item, max(0.0, rr), new_score))
+        return updated
+    return all_candidates
 
 
 def _build_retrieval_from_embeddings(
@@ -894,28 +1126,16 @@ def _build_retrieval_from_embeddings(
     sorted_node_ids = sorted(node_map.keys())
     node_docs_tokens = [tokenize(_extract_node_text(node_map[nid])) for nid in sorted_node_ids]
 
-    seed_scores_all: dict[str, float] = {}
-    if seeds == "tigervector":
-        if seed_scores_override is None:
-            raise ValidationError(
-                "seeds='tigervector' requires a GraphStore implementing vector_search().",
-                field="seeds",
-            )
-        for nid, sc in seed_scores_override.items():
-            if nid in node_map and sc > 0.0:
-                seed_scores_all[nid] = float(sc)
-    elif seeds == "embeddings" and query_embedding is not None and node_embeddings is not None:
-        for nid in sorted_node_ids:
-            vec = node_embeddings.get(nid)
-            if vec is not None:
-                sim = _cosine_similarity(query_embedding, vec)
-                if sim > 0.0:
-                    seed_scores_all[nid] = sim
-    else:
-        raw_bm25 = bm25_scores(effective_query_tokens, node_docs_tokens)
-        for nid, sc in zip(sorted_node_ids, raw_bm25):
-            if sc > 0.0:
-                seed_scores_all[nid] = sc
+    seed_scores_all = _seed_scores_without_traversal(
+        seeds=seeds,
+        seed_scores_override=seed_scores_override,
+        node_map=node_map,
+        sorted_node_ids=sorted_node_ids,
+        query_embedding=query_embedding,
+        node_embeddings=node_embeddings,
+        effective_query_tokens=effective_query_tokens,
+        node_docs_tokens=node_docs_tokens,
+    )
 
     # Fallback: if embeddings seed produced nothing, stay empty (no silent fake scores).
     # Filter seed candidates by source_ids for passage nodes if requested.
@@ -946,189 +1166,47 @@ def _build_retrieval_from_embeddings(
     reachable_set = set(hop_depths.keys())
 
     # Collect candidate SOURCE passages and GRAPH facts.
-    passage_candidates: list[RetrievalItem] = []
-    for nid in sorted(reachable_set):
-        node = node_map[nid]
-        if not _is_passage_node(node):
-            continue
-        if allowed_sources:
-            nsid = node.get("source_id")
-            if isinstance(nsid, str) and nsid not in allowed_sources:
-                continue
-        text = str(node.get("text") or _extract_node_text(node)).strip()
-        if not text:
-            continue
-        ts_ms = parse_timestamp_ms(node.get("event_time") or node.get("created_at"))
-        rec = _recency_factor(ts_ms, reference_ms=ref_ms, half_life_days=half_life_days)
-        seed_sc = seed_scores.get(nid, 0.0)
-        trav_sc = trav_scores.get(nid, 0.0)
-        base_sc = trav_sc * rec
-        parts = (
-            ScoreParts(
-                seed_score=seed_sc,
-                traversal_score=trav_sc,
-                rerank_score=0.0,
-                recency_factor=rec,
-                diversity_penalty=0.0,
-                total_score=base_sc,
-                seed_method=seeds,
-                hop_distance=hop_depths.get(nid, 0),
-                hub_skipped=nid in skipped_set,
-            )
-            if explain
-            else None
-        )
-        passage_candidates.append(
-            RetrievalItem(
-                kind="source",
-                id=nid,
-                text=_normalize_text(text),
-                score=base_sc,
-                tokens=estimate_tokens(text),
-                metadata={
-                    "source_id": node.get("source_id"),
-                    "chunk_id": node.get("chunk_id") or nid,
-                    "type": _extract_node_type(node),
-                },
-                score_parts=parts,
-            )
-        )
-
-    fact_candidates: list[RetrievalItem] = []
-    seen_edges: set[tuple[str, int]] = set()
-    for edge in visible_edges:
-        u = _edge_from(edge)
-        v = _edge_to(edge)
-        if u in skipped_set or v in skipped_set:
-            continue
-        if u not in reachable_set and v not in reachable_set:
-            continue
-        if allowed_types:
-            u_type = _extract_node_type(node_map.get(u, {})).lower()
-            v_type = _extract_node_type(node_map.get(v, {})).lower()
-            if u_type not in allowed_types and v_type not in allowed_types:
-                continue
-        eid = _edge_id(edge)
-        rev = int(edge.get("revision", 1))
-        if (eid, rev) in seen_edges:
-            continue
-        seen_edges.add((eid, rev))
-        text = _edge_text(edge, node_map)
-        ts_ms = _edge_valid_from_ms(edge) or _edge_known_at_ms(edge)
-        rec = _recency_factor(ts_ms, reference_ms=ref_ms, half_life_days=half_life_days)
-        seed_sc = max(seed_scores.get(u, 0.0), seed_scores.get(v, 0.0))
-        trav_sc = max(trav_scores.get(u, 0.0), trav_scores.get(v, 0.0))
-        hop = min(hop_depths.get(u, depth + 1), hop_depths.get(v, depth + 1))
-        base_sc = trav_sc * rec
-        parts = (
-            ScoreParts(
-                seed_score=seed_sc,
-                traversal_score=trav_sc,
-                rerank_score=0.0,
-                recency_factor=rec,
-                diversity_penalty=0.0,
-                total_score=base_sc,
-                seed_method=seeds,
-                hop_distance=hop,
-                hub_skipped=(u in skipped_set or v in skipped_set),
-            )
-            if explain
-            else None
-        )
-        fact_candidates.append(
-            RetrievalItem(
-                kind="graph",
-                id=f"{eid}#{rev}" if eid else f"{u}->{v}#{rev}",
-                text=text,
-                score=base_sc,
-                tokens=estimate_tokens(text),
-                metadata={
-                    "edge_id": eid,
-                    "revision": rev,
-                    "from_entity": u,
-                    "to_entity": v,
-                    "type": _edge_type(edge),
-                    "is_current": edge.get("is_current", True),
-                    "valid_from": edge.get("valid_from") or edge.get("event_time"),
-                    "valid_to": edge.get("valid_to"),
-                },
-                score_parts=parts,
-            )
-        )
+    passage_candidates = _collect_passage_items(
+        node_map=node_map,
+        reachable_set=reachable_set,
+        skipped_set=skipped_set,
+        seed_scores=seed_scores,
+        trav_scores=trav_scores,
+        hop_depths=hop_depths,
+        allowed_sources=allowed_sources,
+        ref_ms=ref_ms,
+        half_life_days=half_life_days,
+        seeds=seeds,
+        explain=explain,
+    )
+    fact_candidates = _collect_fact_items(
+        visible_edges=visible_edges,
+        node_map=node_map,
+        reachable_set=reachable_set,
+        skipped_set=skipped_set,
+        seed_scores=seed_scores,
+        trav_scores=trav_scores,
+        hop_depths=hop_depths,
+        allowed_types=allowed_types,
+        ref_ms=ref_ms,
+        half_life_days=half_life_days,
+        seeds=seeds,
+        explain=explain,
+        depth=depth,
+    )
 
     # Reranking.
     all_candidates = [*passage_candidates, *fact_candidates]
-    if rerank == "lexical" and all_candidates:
-        rerank_vals = bm25_scores(
-            effective_query_tokens, [tokenize(item.text) for item in all_candidates]
-        )
-        updated: list[RetrievalItem] = []
-        for item, rr in zip(all_candidates, rerank_vals):
-            rec = item.score_parts.recency_factor if item.score_parts else 1.0
-            new_score = (item.score + rr) if rec == 1.0 else (item.score + rr * rec)
-            new_parts = None
-            if item.score_parts is not None:
-                new_parts = ScoreParts(
-                    seed_score=item.score_parts.seed_score,
-                    traversal_score=item.score_parts.traversal_score,
-                    rerank_score=rr,
-                    recency_factor=item.score_parts.recency_factor,
-                    diversity_penalty=0.0,
-                    total_score=new_score,
-                    seed_method=item.score_parts.seed_method,
-                    hop_distance=item.score_parts.hop_distance,
-                    hub_skipped=item.score_parts.hub_skipped,
-                )
-            updated.append(
-                RetrievalItem(
-                    kind=item.kind,
-                    id=item.id,
-                    text=item.text,
-                    score=new_score,
-                    tokens=item.tokens,
-                    metadata=item.metadata,
-                    score_parts=new_parts,
-                )
-            )
-        passage_candidates = [i for i in updated if i.kind == "source"]
-        fact_candidates = [i for i in updated if i.kind == "graph"]
-    elif rerank == "embeddings" and query_embedding is not None and all_candidates:
-        updated = []
-        for item in all_candidates:
-            vec = (
-                (node_embeddings or {}).get(item.id)
-                if item.kind == "source"
-                else (edge_embeddings or {}).get(item.id)
-            )
-            rr = _cosine_similarity(query_embedding, vec) if vec is not None else 0.0
-            rec = item.score_parts.recency_factor if item.score_parts else 1.0
-            new_score = item.score + max(0.0, rr) * rec
-            new_parts = None
-            if item.score_parts is not None:
-                new_parts = ScoreParts(
-                    seed_score=item.score_parts.seed_score,
-                    traversal_score=item.score_parts.traversal_score,
-                    rerank_score=max(0.0, rr),
-                    recency_factor=item.score_parts.recency_factor,
-                    diversity_penalty=0.0,
-                    total_score=new_score,
-                    seed_method=item.score_parts.seed_method,
-                    hop_distance=item.score_parts.hop_distance,
-                    hub_skipped=item.score_parts.hub_skipped,
-                )
-            updated.append(
-                RetrievalItem(
-                    kind=item.kind,
-                    id=item.id,
-                    text=item.text,
-                    score=new_score,
-                    tokens=item.tokens,
-                    metadata=item.metadata,
-                    score_parts=new_parts,
-                )
-            )
-        passage_candidates = [i for i in updated if i.kind == "source"]
-        fact_candidates = [i for i in updated if i.kind == "graph"]
+    updated = _apply_rerank(
+        all_candidates,
+        rerank=rerank,
+        effective_query_tokens=effective_query_tokens,
+        query_embedding=query_embedding,
+        node_embeddings=node_embeddings,
+        edge_embeddings=edge_embeddings,
+    )
+    passage_candidates = [i for i in updated if i.kind == "source"]
+    fact_candidates = [i for i in updated if i.kind == "graph"]
 
     # Sort deterministically by (-score, id).
     passage_candidates.sort(key=lambda item: (-item.score, item.id))
@@ -1156,18 +1234,12 @@ def _build_retrieval_from_embeddings(
     packed_facts = [i for i in packed if i.kind == "graph"]
     final_items = [*packed_sources, *packed_facts]
 
-    context = _format_context(
-        final_items, numbered=numbered, number_passages_only=number_passages_only
-    )
+    context = _format_context(final_items, numbered=numbered, number_passages_only=number_passages_only)
 
     subgraph: dict[str, Any] | None = None
     if include_subgraph:
         sub_node_ids = sorted(reachable_set)
-        sub_edges = [
-            dict(e)
-            for e in visible_edges
-            if _edge_from(e) in reachable_set and _edge_to(e) in reachable_set
-        ]
+        sub_edges = [dict(e) for e in visible_edges if _edge_from(e) in reachable_set and _edge_to(e) in reachable_set]
         subgraph = {
             "nodes": [dict(node_map[nid]) for nid in sub_node_ids if nid in node_map],
             "edges": sub_edges,
@@ -1239,10 +1311,8 @@ def retrieve_from_data(
         edge_texts = [_edge_text(e, node_map) for e in edges]
         vectors = _call_embedder_sync(embedder, [query, *node_texts, *edge_texts])
         query_vec = vectors[0]
-        node_vecs = {nid: vec for nid, vec in zip(node_ids, vectors[1 : 1 + len(node_ids)])}
-        edge_vecs = {
-            eid: vec for eid, vec in zip(edge_ids, vectors[1 + len(node_ids) :])
-        }
+        node_vecs = {nid: vec for nid, vec in zip(node_ids, vectors[1 : 1 + len(node_ids)], strict=False)}
+        edge_vecs = {eid: vec for eid, vec in zip(edge_ids, vectors[1 + len(node_ids) :], strict=False)}
 
     return _build_retrieval_from_embeddings(
         query,
@@ -1353,7 +1423,7 @@ async def retrieve(
             )
         q_vectors = await _call_embedder_async(embedder, [query])
         query_vec = q_vectors[0]
-        tv_res = vector_search_fn(
+        tv_res: Any = vector_search_fn(
             ns,
             query_vec,
             top_k=max_nodes,
@@ -1382,10 +1452,8 @@ async def retrieve(
         edge_texts = [_edge_text(e, node_map) for e in edges]
         vectors = await _call_embedder_async(embedder, [query, *node_texts, *edge_texts])
         query_vec = vectors[0]
-        node_vecs = {nid: vec for nid, vec in zip(node_ids, vectors[1 : 1 + len(node_ids)])}
-        edge_vecs = {
-            eid: vec for eid, vec in zip(edge_ids, vectors[1 + len(node_ids) :])
-        }
+        node_vecs = {nid: vec for nid, vec in zip(node_ids, vectors[1 : 1 + len(node_ids)], strict=False)}
+        edge_vecs = {eid: vec for eid, vec in zip(edge_ids, vectors[1 + len(node_ids) :], strict=False)}
 
     return _build_retrieval_from_embeddings(
         query,
@@ -1452,7 +1520,7 @@ def search_from_data(
     scores = bm25_scores(q_tokens, docs_tokens)
 
     hits: list[SearchHit] = []
-    for node, sc in zip(candidates, scores):
+    for node, sc in zip(candidates, scores, strict=True):
         if sc <= 0.0:
             continue
         nid = _extract_node_id(node)

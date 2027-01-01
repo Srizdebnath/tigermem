@@ -8,9 +8,9 @@
  * - Strict workspace path containment (rejects `..`, absolute escapes, NUL bytes, external symlinks)
  */
 
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { contentHash as blake2b96Hex } from "./ids.ts";
+import { contentHash as blake2b96Hex } from "./ids.js";
 
 const textEncoder = new TextEncoder();
 
@@ -80,7 +80,11 @@ export interface SyncResult {
 export interface SyncFolderOptions {
   ingestFn?: (
     text: string,
-    opts: { sourceId: string; metadata: { path: string; contentHash: string }; replaceSource: boolean },
+    opts: {
+      sourceId: string;
+      metadata: { path: string; contentHash: string };
+      replaceSource: boolean;
+    },
   ) => Promise<void> | void;
   removeFn?: (sourceId: string, opts: { mode: "retire" }) => Promise<void> | void;
   state?: SyncState;
@@ -114,6 +118,7 @@ function globToRegex(glob: string): RegExp {
   let i = 0;
   while (i < normalized.length) {
     const ch = normalized[i];
+    if (ch === undefined) break;
     if (ch === "*") {
       if (normalized[i + 1] === "*") {
         if (normalized[i + 2] === "/") {
@@ -174,7 +179,9 @@ export async function resolveWithinWorkspace(
     root = path.resolve(workspace);
   }
 
-  const joined = path.isAbsolute(candidate) ? path.resolve(candidate) : path.resolve(root, candidate);
+  const joined = path.isAbsolute(candidate)
+    ? path.resolve(candidate)
+    : path.resolve(root, candidate);
   let resolved: string;
   try {
     resolved = await realpath(joined);
@@ -209,7 +216,8 @@ export async function saveSyncState(statePath: string, state: SyncState): Promis
   await mkdir(path.dirname(statePath), { recursive: true });
   const sortedFiles: Record<string, SyncFileEntry> = {};
   for (const key of Object.keys(state.files).sort()) {
-    sortedFiles[key] = state.files[key];
+    const entry = state.files[key];
+    if (entry !== undefined) sortedFiles[key] = entry;
   }
   await writeFile(
     statePath,
@@ -283,7 +291,10 @@ async function walkFolder(
   }
 }
 
-export async function syncFolder(folder: string, options: SyncFolderOptions = {}): Promise<SyncResult> {
+export async function syncFolder(
+  folder: string,
+  options: SyncFolderOptions = {},
+): Promise<SyncResult> {
   const globs = options.globs ?? DEFAULT_GLOBS;
   const excludeGlobs = options.excludeGlobs ?? DEFAULT_EXCLUDES;
   const sourcePrefix = options.sourcePrefix ?? "file:";
@@ -311,7 +322,15 @@ export async function syncFolder(folder: string, options: SyncFolderOptions = {}
 
   const scanned: ScannedFile[] = [];
   const skippedOutsideWorkspace: string[] = [];
-  await walkFolder(targetDir, targetDir, globs, excludeGlobs, sourcePrefix, scanned, skippedOutsideWorkspace);
+  await walkFolder(
+    targetDir,
+    targetDir,
+    globs,
+    excludeGlobs,
+    sourcePrefix,
+    scanned,
+    skippedOutsideWorkspace,
+  );
   scanned.sort((a, b) => a.relPath.localeCompare(b.relPath));
 
   const nextFiles: Record<string, SyncFileEntry> = { ...currentState.files };
@@ -367,7 +386,7 @@ export async function syncFolder(folder: string, options: SyncFolderOptions = {}
       relPath: file.relPath,
       sourceId: file.sourceId,
       contentHash: file.contentHash,
-      previousHash: prev?.contentHash,
+      ...(prev?.contentHash !== undefined ? { previousHash: prev.contentHash } : {}),
     });
 
     if (!dryRun) {
@@ -387,6 +406,7 @@ export async function syncFolder(folder: string, options: SyncFolderOptions = {}
       .sort();
     for (const relPath of missing) {
       const prev = currentState.files[relPath];
+      if (!prev) continue;
       if (!dryRun && options.removeFn) {
         await options.removeFn(prev.sourceId, { mode: "retire" });
       }

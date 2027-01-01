@@ -17,14 +17,10 @@ test-ts:
 	$(NPM) --prefix $(TS_DIR) test
 
 conformance:
-	@if [ -f $(TS_DIR)/test/conformance/py_side.py ] && [ -f $(TS_DIR)/test/conformance/ts_side.ts ]; then \
-		$(PYTHON) $(TS_DIR)/test/conformance/py_side.py > /tmp/tigermem-conformance-py.json && \
-		$(NPM) --prefix $(TS_DIR) exec tsx test/conformance/ts_side.ts > /tmp/tigermem-conformance-ts.json && \
-		diff -u /tmp/tigermem-conformance-py.json /tmp/tigermem-conformance-ts.json; \
-		rm -f /tmp/tigermem-conformance-py.json /tmp/tigermem-conformance-ts.json; \
-	else \
-		echo "Conformance harness not yet present; skipping."; \
-	fi
+	$(PYTHON) $(TS_DIR)/test/conformance/py_side.py > /tmp/tigermem-conformance-py.json
+	cd $(TS_DIR) && $(NPM) exec -- tsx test/conformance/ts_side.ts > /tmp/tigermem-conformance-ts.json
+	diff -u /tmp/tigermem-conformance-py.json /tmp/tigermem-conformance-ts.json
+	rm -f /tmp/tigermem-conformance-py.json /tmp/tigermem-conformance-ts.json
 
 lint:
 	$(PYTHON) -m ruff check src tests

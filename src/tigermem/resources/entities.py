@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from tigermem.resources.common import ResourceBase
 from tigermem.schema import ValidationMode
@@ -124,9 +125,7 @@ class EntitiesResource(ResourceBase):
         limit: int = 50,
         cursor: str | None = None,
     ) -> dict[str, Any]:
-        return await self._ops.list_merges(
-            self._ns, entity_id=entity_id, limit=limit, cursor=cursor
-        )
+        return await self._ops.list_merges(self._ns, entity_id=entity_id, limit=limit, cursor=cursor)
 
     async def merge(
         self,
@@ -136,9 +135,7 @@ class EntitiesResource(ResourceBase):
         actor: str | None = None,
         note: str | None = None,
     ) -> dict[str, Any]:
-        return await self._ops.merge_entities(
-            self._ns, survivor_id, absorbed_id, actor=actor, note=note
-        )
+        return await self._ops.merge_entities(self._ns, survivor_id, absorbed_id, actor=actor, note=note)
 
     async def unmerge(self, merge_id: str) -> dict[str, Any]:
         return await self._ops.unmerge(self._ns, merge_id)

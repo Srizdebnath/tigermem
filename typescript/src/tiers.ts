@@ -1,4 +1,4 @@
-import { ValidationError } from "./errors.ts";
+import { ValidationError } from "./errors.js";
 
 export const LEVELS = ["light", "balanced", "max"] as const;
 export type Level = (typeof LEVELS)[number];
@@ -12,8 +12,19 @@ export type SeedTier = (typeof SEED_TIERS)[number];
 export const RERANK_TIERS = ["off", "lexical", "embeddings"] as const;
 export type RerankTier = (typeof RERANK_TIERS)[number];
 
-const CAPABILITIES = ["extraction", "resolution", "contradiction", "seeds", "traversal", "rerank"] as const;
+const CAPABILITIES = [
+  "extraction",
+  "resolution",
+  "contradiction",
+  "seeds",
+  "traversal",
+  "rerank",
+] as const;
 export type Capability = (typeof CAPABILITIES)[number];
+
+export function isCapability(value: string): value is Capability {
+  return (CAPABILITIES as readonly string[]).includes(value);
+}
 
 export const LADDERS: Readonly<Record<Capability, readonly string[]>> = {
   extraction: EXTRACTION_TIERS,
@@ -86,7 +97,9 @@ function fmt(value: unknown): string {
 
 export function requireLevel(field: string, level: unknown): asserts level is Level {
   if (!(LEVELS as readonly unknown[]).includes(level)) {
-    throw new ValidationError(`${field} must be one of ${LEVELS.join(", ")}, got ${fmt(level)}`, { field });
+    throw new ValidationError(`${field} must be one of ${LEVELS.join(", ")}, got ${fmt(level)}`, {
+      field,
+    });
   }
 }
 
@@ -98,7 +111,9 @@ export function requireTier(
   const ladder = LADDERS[capability];
   if (!(ladder as readonly unknown[]).includes(tier)) {
     const named = field || capability;
-    throw new ValidationError(`${named} must be one of ${ladder.join(", ")}, got ${fmt(tier)}`, { field: named });
+    throw new ValidationError(`${named} must be one of ${ladder.join(", ")}, got ${fmt(tier)}`, {
+      field: named,
+    });
   }
 }
 

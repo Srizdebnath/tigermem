@@ -1,6 +1,6 @@
 // Real HTTPS client for TigerGraph Savanna Cloud (RESTPP, GSQL, openCypher).
 
-import { StoreError, TransientError, ValidationError } from "./docRows.ts";
+import { StoreError, TransientError, ValidationError } from "./docRows.js";
 
 const PAUSED_MARKERS = [
   "paused",
@@ -17,7 +17,10 @@ const PAUSED_MARKERS = [
 export function redactSecrets(text: string, extraSecrets: string[] = []): string {
   let out = text
     .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/=]+/gi, "$1[REDACTED]")
-    .replace(/((?:token|secret|password|apikey|api_key)\s*[=:]\s*)['"]?[A-Za-z0-9\-._~+/=]+['"]?/gi, "$1[REDACTED]");
+    .replace(
+      /((?:token|secret|password|apikey|api_key)\s*[=:]\s*)['"]?[A-Za-z0-9\-._~+/=]+['"]?/gi,
+      "$1[REDACTED]",
+    );
   for (const s of extraSecrets) {
     if (s && s.length >= 4) {
       out = out.split(s).join("[REDACTED]");
@@ -47,21 +50,29 @@ export function normalizeBaseUrl(host: string, port?: number | null, allowHttp =
     });
   }
   if (parsed.protocol === "http:" && !allowHttp) {
-    throw new ValidationError("Plain HTTP is disallowed for TigerGraph Savanna Cloud; use https://.", {
-      code: "invalid_input",
-      field: "host",
-    });
+    throw new ValidationError(
+      "Plain HTTP is disallowed for TigerGraph Savanna Cloud; use https://.",
+      {
+        code: "invalid_input",
+        field: "host",
+      },
+    );
   }
   if (parsed.username || parsed.password) {
-    throw new ValidationError("Do not embed credentials in host URL; pass token or secret separately.", {
-      code: "invalid_input",
-      field: "host",
-    });
+    throw new ValidationError(
+      "Do not embed credentials in host URL; pass token or secret separately.",
+      {
+        code: "invalid_input",
+        field: "host",
+      },
+    );
   }
   const defaultPort = parsed.protocol === "https:" ? "443" : "80";
   const effectivePort = port != null ? String(port) : parsed.port;
   const hostPart =
-    effectivePort && effectivePort !== defaultPort ? `${parsed.hostname}:${effectivePort}` : parsed.hostname;
+    effectivePort && effectivePort !== defaultPort
+      ? `${parsed.hostname}:${effectivePort}`
+      : parsed.hostname;
   const pathPart = parsed.pathname.replace(/\/+$/, "");
   return `${parsed.protocol}//${hostPart}${pathPart}`;
 }
@@ -83,7 +94,10 @@ export class TigerGraphHTTPClient {
   readonly baseUrl: string;
   readonly graph: string;
   private readonly config: Required<
-    Pick<TigerGraphHTTPConfig, "timeoutMs" | "maxRetries" | "retryBackoffBaseMs" | "retryBackoffCapMs" | "allowHttp">
+    Pick<
+      TigerGraphHTTPConfig,
+      "timeoutMs" | "maxRetries" | "retryBackoffBaseMs" | "retryBackoffCapMs" | "allowHttp"
+    >
   > &
     TigerGraphHTTPConfig;
   private token: string | null;
@@ -127,7 +141,10 @@ export class TigerGraphHTTPClient {
       data = await this.requestJson("POST", "/gsql/v1/tokens", { body: payload, auth: false });
     } catch (err) {
       if (err instanceof StoreError && err.code === "database_not_found") {
-        data = await this.requestJson("POST", "/restpp/requesttoken", { body: payload, auth: false });
+        data = await this.requestJson("POST", "/restpp/requesttoken", {
+          body: payload,
+          auth: false,
+        });
       } else {
         throw err;
       }
@@ -152,12 +169,18 @@ export class TigerGraphHTTPClient {
     const lower = safe.toLowerCase();
 
     if (status === 401 || status === 403) {
-      return new StoreError(`TigerGraph authentication failed (HTTP ${status}) on ${path}: ${safe}`, {
-        code: "store_auth_failed",
-        hint: "Check TIGERMEM_TG_TOKEN or TIGERMEM_TG_SECRET permissions for this graph.",
-      });
+      return new StoreError(
+        `TigerGraph authentication failed (HTTP ${status}) on ${path}: ${safe}`,
+        {
+          code: "store_auth_failed",
+          hint: "Check TIGERMEM_TG_TOKEN or TIGERMEM_TG_SECRET permissions for this graph.",
+        },
+      );
     }
-    if ((status === 502 || status === 503 || status === 504) && PAUSED_MARKERS.some((m) => lower.includes(m))) {
+    if (
+      (status === 502 || status === 503 || status === 504) &&
+      PAUSED_MARKERS.some((m) => lower.includes(m))
+    ) {
       return new StoreError(`TigerGraph Savanna workgroup is not ready (HTTP ${status}): ${safe}`, {
         code: "store_not_started",
         hint: "Resume the Savanna Cloud workgroup/workspace and retry once active.",
@@ -165,16 +188,22 @@ export class TigerGraphHTTPClient {
       });
     }
     if (status === 404) {
-      return new StoreError(`TigerGraph endpoint or graph not found (HTTP 404) on ${path}: ${safe}`, {
-        code: "database_not_found",
-        hint: "Verify TIGERMEM_TG_HOST and TIGERMEM_TG_GRAPH match an existing graph.",
-      });
+      return new StoreError(
+        `TigerGraph endpoint or graph not found (HTTP 404) on ${path}: ${safe}`,
+        {
+          code: "database_not_found",
+          hint: "Verify TIGERMEM_TG_HOST and TIGERMEM_TG_GRAPH match an existing graph.",
+        },
+      );
     }
     if (status === 429 || status === 502 || status === 503 || status === 504) {
-      return new TransientError(`TigerGraph temporarily unavailable (HTTP ${status}) on ${path}: ${safe}`, {
-        code: "transient_error",
-        retryable: true,
-      });
+      return new TransientError(
+        `TigerGraph temporarily unavailable (HTTP ${status}) on ${path}: ${safe}`,
+        {
+          code: "transient_error",
+          retryable: true,
+        },
+      );
     }
     if (status === 408 || lower.includes("rest-4000") || lower.includes("timeout")) {
       return new TransientError(`TigerGraph query timed out (HTTP ${status}) on ${path}: ${safe}`, {
@@ -207,7 +236,7 @@ export class TigerGraphHTTPClient {
       body?: unknown;
       auth?: boolean;
       allowRetry?: boolean;
-      timeoutMs?: number;
+      timeoutMs?: number | undefined;
     } = {},
   ): Promise<Record<string, unknown>> {
     const auth = opts.auth ?? true;
@@ -245,7 +274,7 @@ export class TigerGraphHTTPClient {
         const res = await fetch(url, {
           method,
           headers,
-          body: bodyStr,
+          ...(bodyStr !== undefined ? { body: bodyStr } : {}),
           signal: controller.signal,
         });
         const text = await res.text();
@@ -306,7 +335,10 @@ export class TigerGraphHTTPClient {
   }
 
   private async sleepBackoff(attempt: number): Promise<void> {
-    const base = Math.min(this.config.retryBackoffBaseMs * 2 ** attempt, this.config.retryBackoffCapMs);
+    const base = Math.min(
+      this.config.retryBackoffBaseMs * 2 ** attempt,
+      this.config.retryBackoffCapMs,
+    );
     const delay = base + Math.random() * base * 0.25;
     await new Promise((resolve) => setTimeout(resolve, delay));
   }
@@ -315,13 +347,98 @@ export class TigerGraphHTTPClient {
     return this.requestJson("GET", "/restpp/echo");
   }
 
-  upsertGraph(payload: Record<string, unknown>, atomic = true, ack = "all"): Promise<Record<string, unknown>> {
+  upsertGraph(
+    payload: Record<string, unknown>,
+    atomic = true,
+    ack = "all",
+  ): Promise<Record<string, unknown>> {
     const params: Record<string, string> = { ack };
     if (atomic) params.atomic = "true";
     return this.requestJson("POST", `/restpp/graph/${encodeURIComponent(this.graph)}`, {
       params,
       body: payload,
     });
+  }
+
+  /** Direct RESTPP vertex read by primary key (avoids full-scan GSQL). */
+  async getVertex(
+    vertexType: string,
+    vertexId: string,
+    timeoutMs?: number,
+  ): Promise<Record<string, unknown> | null> {
+    const g = encodeURIComponent(this.graph);
+    let resp: Record<string, unknown>;
+    try {
+      resp = await this.requestJson(
+        "GET",
+        `/restpp/graph/${g}/vertices/${encodeURIComponent(vertexType)}/${encodeURIComponent(vertexId)}`,
+        { timeoutMs },
+      );
+    } catch (err) {
+      if (err instanceof StoreError) {
+        const msg = err.message.toLowerCase();
+        if (
+          err.code === "database_not_found" ||
+          msg.includes("rest-3002") ||
+          msg.includes("does not exist") ||
+          msg.includes("not a valid vertex id") ||
+          msg.includes("invalid vertex id")
+        ) {
+          return null;
+        }
+      }
+      throw err;
+    }
+    const results = resp.results;
+    if (
+      Array.isArray(results) &&
+      results.length > 0 &&
+      typeof results[0] === "object" &&
+      results[0] !== null
+    ) {
+      return results[0] as Record<string, unknown>;
+    }
+    return null;
+  }
+
+  /** Direct RESTPP edge read from a vertex (avoids full-scan GSQL). */
+  async getEdgesFrom(
+    vertexType: string,
+    vertexId: string,
+    edgeType = "TMEdge",
+    timeoutMs?: number,
+  ): Promise<Array<Record<string, unknown>>> {
+    const g = encodeURIComponent(this.graph);
+    let resp: Record<string, unknown>;
+    try {
+      resp = await this.requestJson(
+        "GET",
+        `/restpp/graph/${g}/edges/${encodeURIComponent(vertexType)}/${encodeURIComponent(vertexId)}/${encodeURIComponent(edgeType)}`,
+        { timeoutMs },
+      );
+    } catch (err) {
+      if (err instanceof StoreError) {
+        const msg = err.message.toLowerCase();
+        if (
+          err.code === "database_not_found" ||
+          msg.includes("rest-3002") ||
+          msg.includes("does not exist") ||
+          msg.includes("not a valid vertex id") ||
+          msg.includes("invalid vertex id") ||
+          msg.includes("not a valid edge id") ||
+          msg.includes("invalid edge id")
+        ) {
+          return [];
+        }
+      }
+      throw err;
+    }
+    const results = resp.results;
+    return Array.isArray(results)
+      ? (results.filter(
+          (r): r is Record<string, unknown> => typeof r === "object" && r !== null,
+        ) as Array<Record<string, unknown>>)
+      : [];
   }
 
   runQuery(

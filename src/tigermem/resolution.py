@@ -6,11 +6,12 @@ same external ID key are never merged and raise ``ResolutionConflictError``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
 import re
-from typing import Any, Literal, Mapping, Sequence
 import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 from tigermem.extraction.llm_extractor import LLMClient, map_llm_error
 
@@ -178,6 +179,155 @@ def _parse_same_entity_verdict(raw: Any) -> tuple[bool, float, str]:
     return same, confidence, reason
 
 
+def _types_compatible(cand: EntityCandidate, target: EntityCandidate) -> bool:
+    return target.type.casefold() == cand.type.casefold() or cand.type == "Entity" or target.type == "Entity"
+
+
+def _record_conflict(
+    result: ResolutionResult,
+    cand: EntityCandidate,
+    target: EntityCandidate,
+    *,
+    raise_on_conflict: bool,
+) -> bool:
+    conflict_key = check_external_id_conflict(cand.external_ids, target.external_ids)
+    if conflict_key is None:
+        return False
+    msg = (
+        f"External ID conflict on key '{conflict_key}' between '{cand.id}' "
+        f"({cand.external_ids.get(conflict_key)!r}) and '{target.id}' "
+        f"({target.external_ids.get(conflict_key)!r})."
+    )
+    result.conflicts.append(msg)
+    if raise_on_conflict:
+        raise ResolutionConflictError(
+            msg,
+            code="external_id_conflict",
+            field=f"external_ids.{conflict_key}",
+            hint="Resolve the conflicting external_ids manually before merging.",
+            retryable=False,
+        )
+    return True
+
+
+def _match_exact(
+    cand: EntityCandidate,
+    by_exact: Mapping[str, list[EntityCandidate]],
+    result: ResolutionResult,
+    *,
+    raise_on_conflict: bool,
+) -> ResolutionMatch | None:
+    for n in _all_names(cand):
+        hits = by_exact.get(n.strip(), [])
+        for target in hits:
+            if target.id == cand.id:
+                return ResolutionMatch(cand.id, target.id, "exact", 1.0, "same_id")
+            if _types_compatible(cand, target) and not _record_conflict(
+                result, cand, target, raise_on_conflict=raise_on_conflict
+            ):
+                return ResolutionMatch(cand.id, target.id, "exact", 1.0, "exact_name")
+    return None
+
+
+def _match_canonical(
+    cand: EntityCandidate,
+    by_canon: Mapping[str, list[EntityCandidate]],
+    result: ResolutionResult,
+    *,
+    raise_on_conflict: bool,
+) -> ResolutionMatch | None:
+    for n in _all_names(cand):
+        cn = canonical_name(n, cand.type)
+        hits = by_canon.get(cn, [])
+        for target in hits:
+            if _types_compatible(cand, target) and not _record_conflict(
+                result, cand, target, raise_on_conflict=raise_on_conflict
+            ):
+                return ResolutionMatch(cand.id, target.id, "default", 0.98, "canonical_name")
+    return None
+
+
+def _match_fuzzy(
+    cand: EntityCandidate,
+    existing: Sequence[EntityCandidate],
+    result: ResolutionResult,
+    *,
+    threshold: float,
+    effective_floor: float,
+    max_comparisons: int,
+    raise_on_conflict: bool,
+) -> tuple[ResolutionMatch | None, list[tuple[float, EntityCandidate]]]:
+    undecided: list[tuple[float, EntityCandidate]] = []
+    cand_canon = canonical_name(cand.name, cand.type)
+    best_score = -1.0
+    best_target: EntityCandidate | None = None
+    for target in existing:
+        if result.comparisons >= max_comparisons:
+            result.truncated = True
+            break
+        if not _types_compatible(cand, target):
+            continue
+        target_canon = canonical_name(target.name, target.type)
+        result.comparisons += 1
+        score = levenshtein_similarity(cand_canon, target_canon)
+        if score >= threshold and score > best_score:
+            best_score = score
+            best_target = target
+        elif effective_floor <= score < threshold:
+            undecided.append((score, target))
+
+    if best_target is not None and not _record_conflict(result, cand, best_target, raise_on_conflict=raise_on_conflict):
+        return ResolutionMatch(cand.id, best_target.id, "fuzzy", best_score, "fuzzy_similarity"), undecided
+    return None, undecided
+
+
+async def _match_llm(
+    cand: EntityCandidate,
+    undecided: list[tuple[float, EntityCandidate]],
+    result: ResolutionResult,
+    *,
+    llm: LLMClient,
+    max_llm_calls: int,
+    raise_on_conflict: bool,
+) -> ResolutionMatch | None:
+    undecided.sort(key=lambda pair: pair[0], reverse=True)
+    for _score, target in undecided:
+        if result.llm_calls >= max_llm_calls:
+            result.truncated = True
+            break
+        if check_external_id_conflict(cand.external_ids, target.external_ids) is not None:
+            _record_conflict(result, cand, target, raise_on_conflict=raise_on_conflict)
+            continue
+        result.llm_calls += 1
+        prompt = (
+            "Determine whether these two entity records refer to the same real-world entity.\n"
+            f"Entity A: name={cand.name!r}, type={cand.type!r}, aliases={list(cand.aliases)!r}\n"
+            f"Entity B: name={target.name!r}, type={target.type!r}, aliases={list(target.aliases)!r}\n"
+            'Reply as strict JSON: {"same_entity": bool, "confidence": float, "reason": str}.'
+        )
+        try:
+            raw = await llm.complete(
+                prompt,
+                system="You are an entity resolution judge. Be conservative and precise.",
+                schema={
+                    "type": "object",
+                    "properties": {
+                        "same_entity": {"type": "boolean"},
+                        "confidence": {"type": "number"},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["same_entity"],
+                },
+                temperature=0.0,
+            )
+        except Exception as exc:
+            raise map_llm_error(exc) from exc
+        same, conf, reason = _parse_same_entity_verdict(raw)
+        if same:
+            return ResolutionMatch(cand.id, target.id, "llm", conf, reason)
+    return None
+
+
 async def resolve_entities(
     candidates: Sequence[EntityCandidate],
     existing: Sequence[EntityCandidate],
@@ -219,123 +369,37 @@ async def resolve_entities(
             if cn:
                 by_canon.setdefault(cn, []).append(ex)
 
-    def _guard_conflict(cand: EntityCandidate, target: EntityCandidate) -> bool:
-        conflict_key = check_external_id_conflict(cand.external_ids, target.external_ids)
-        if conflict_key is None:
-            return False
-        msg = (
-            f"External ID conflict on key '{conflict_key}' between '{cand.id}' "
-            f"({cand.external_ids.get(conflict_key)!r}) and '{target.id}' "
-            f"({target.external_ids.get(conflict_key)!r})."
-        )
-        result.conflicts.append(msg)
-        if raise_on_conflict:
-            raise ResolutionConflictError(
-                msg,
-                code="external_id_conflict",
-                field=f"external_ids.{conflict_key}",
-                hint="Resolve the conflicting external_ids manually before merging.",
-                retryable=False,
-            )
-        return True
-
     for cand in candidates:
-        matched: ResolutionMatch | None = None
-
         # 1. exact tier
-        for n in _all_names(cand):
-            hits = by_exact.get(n.strip(), [])
-            for target in hits:
-                if target.id == cand.id:
-                    matched = ResolutionMatch(cand.id, target.id, "exact", 1.0, "same_id")
-                    break
-                if target.type.casefold() == cand.type.casefold() or cand.type == "Entity" or target.type == "Entity":
-                    if not _guard_conflict(cand, target):
-                        matched = ResolutionMatch(cand.id, target.id, "exact", 1.0, "exact_name")
-                        break
-            if matched:
-                break
+        matched = _match_exact(cand, by_exact, result, raise_on_conflict=raise_on_conflict)
 
         # 2. default tier (canonicalization)
         if matched is None and tier in ("default", "fuzzy", "llm"):
-            for n in _all_names(cand):
-                cn = canonical_name(n, cand.type)
-                hits = by_canon.get(cn, [])
-                for target in hits:
-                    if target.type.casefold() == cand.type.casefold() or cand.type == "Entity" or target.type == "Entity":
-                        if not _guard_conflict(cand, target):
-                            matched = ResolutionMatch(cand.id, target.id, "default", 0.98, "canonical_name")
-                            break
-                if matched:
-                    break
+            matched = _match_canonical(cand, by_canon, result, raise_on_conflict=raise_on_conflict)
 
         # 3. fuzzy tier (bounded by max_comparisons)
         undecided: list[tuple[float, EntityCandidate]] = []
         if matched is None and tier in ("fuzzy", "llm"):
-            cand_canon = canonical_name(cand.name, cand.type)
-            best_score = -1.0
-            best_target: EntityCandidate | None = None
-            for target in existing:
-                if result.comparisons >= max_comparisons:
-                    result.truncated = True
-                    break
-                if not (
-                    target.type.casefold() == cand.type.casefold()
-                    or cand.type == "Entity"
-                    or target.type == "Entity"
-                ):
-                    continue
-                target_canon = canonical_name(target.name, target.type)
-                result.comparisons += 1
-                score = levenshtein_similarity(cand_canon, target_canon)
-                if score >= threshold and score > best_score:
-                    best_score = score
-                    best_target = target
-                elif effective_floor <= score < threshold:
-                    undecided.append((score, target))
-
-            if best_target is not None:
-                if not _guard_conflict(cand, best_target):
-                    matched = ResolutionMatch(cand.id, best_target.id, "fuzzy", best_score, "fuzzy_similarity")
+            matched, undecided = _match_fuzzy(
+                cand,
+                existing,
+                result,
+                threshold=threshold,
+                effective_floor=effective_floor,
+                max_comparisons=max_comparisons,
+                raise_on_conflict=raise_on_conflict,
+            )
 
         # 4. llm tier (SameEntity judge ONLY on undecided candidates)
         if matched is None and tier == "llm" and llm is not None and undecided:
-            undecided.sort(key=lambda pair: pair[0], reverse=True)
-            for score, target in undecided:
-                if result.llm_calls >= max_llm_calls:
-                    result.truncated = True
-                    break
-                if check_external_id_conflict(cand.external_ids, target.external_ids) is not None:
-                    _guard_conflict(cand, target)
-                    continue
-                result.llm_calls += 1
-                prompt = (
-                    "Determine whether these two entity records refer to the same real-world entity.\n"
-                    f"Entity A: name={cand.name!r}, type={cand.type!r}, aliases={list(cand.aliases)!r}\n"
-                    f"Entity B: name={target.name!r}, type={target.type!r}, aliases={list(target.aliases)!r}\n"
-                    'Reply as strict JSON: {"same_entity": bool, "confidence": float, "reason": str}.'
-                )
-                try:
-                    raw = await llm.complete(
-                        prompt,
-                        system="You are an entity resolution judge. Be conservative and precise.",
-                        schema={
-                            "type": "object",
-                            "properties": {
-                                "same_entity": {"type": "boolean"},
-                                "confidence": {"type": "number"},
-                                "reason": {"type": "string"},
-                            },
-                            "required": ["same_entity"],
-                        },
-                        temperature=0.0,
-                    )
-                except Exception as exc:
-                    raise map_llm_error(exc) from exc
-                same, conf, reason = _parse_same_entity_verdict(raw)
-                if same:
-                    matched = ResolutionMatch(cand.id, target.id, "llm", conf, reason)
-                    break
+            matched = await _match_llm(
+                cand,
+                undecided,
+                result,
+                llm=llm,
+                max_llm_calls=max_llm_calls,
+                raise_on_conflict=raise_on_conflict,
+            )
 
         if matched is not None:
             result.resolved_id_map[cand.id] = matched.target_id

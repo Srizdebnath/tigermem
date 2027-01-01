@@ -31,13 +31,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-tigergraph = [
-    "pyTigerGraph>=1.8",
-]
-llm = [
-    "instructor>=1.7",
-    "litellm>=1.55",
-]
 tokenizer = [
     "tiktoken>=0.8",
 ]
@@ -51,10 +44,6 @@ code = [
     "tree-sitter>=0.23",
     "tree-sitter-language-pack>=0.2",
 ]
-otel = [
-    "opentelemetry-api>=1.27",
-    "opentelemetry-sdk>=1.27",
-]
 dev = [
     "pytest>=8.3",
     "ruff>=0.8",
@@ -62,7 +51,7 @@ dev = [
     "build>=1.2",
 ]
 all = [
-    "tigermem[tigergraph,llm,tokenizer,ner,mcp,code,otel]",
+    "tigermem[tokenizer,ner,mcp,code]",
 ]
 
 [project.scripts]

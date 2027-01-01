@@ -6,9 +6,9 @@ into the normalized source text so evidence quotes can be verified cleanly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import importlib.util
 import re
+from dataclasses import dataclass
 from typing import Literal
 
 ChunkMode = Literal["tokens", "markdown", "chars"]

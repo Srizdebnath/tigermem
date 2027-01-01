@@ -125,7 +125,11 @@ READ_TOOLS: tuple[ToolSpec, ...] = (
                 "as_of": {"type": "string", "description": "ISO timestamp for valid-time snapshot."},
                 "known_at": {"type": "string", "description": "ISO timestamp for system-time snapshot."},
                 "types": {"type": "array", "items": {"type": "string"}, "description": "Entity type filter."},
-                "relation_types": {"type": "array", "items": {"type": "string"}, "description": "Relation type filter."},
+                "relation_types": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Relation type filter.",
+                },
                 "include_invalidated": {"type": "boolean", "description": "Include retired/superseded facts."},
                 "explain": {"type": "boolean", "description": "Include score breakdown."},
             },
@@ -497,9 +501,7 @@ WRITE_TOOLS: tuple[ToolSpec, ...] = (
         name="maintenance_decay",
         description="Apply relevance decay to stored facts.",
         access="write",
-        input_schema=_obj_schema(
-            {"half_life_days": {"type": "number", "exclusiveMinimum": 0}, "namespace": _NS_PROP}
-        ),
+        input_schema=_obj_schema({"half_life_days": {"type": "number", "exclusiveMinimum": 0}, "namespace": _NS_PROP}),
         output_schema=_obj_schema({"updated": {"type": "integer"}}, required=["updated"]),
     ),
     ToolSpec(
@@ -525,9 +527,7 @@ WRITE_TOOLS: tuple[ToolSpec, ...] = (
         name="maintenance_dedupe",
         description="Find and optionally merge duplicate entities.",
         access="write",
-        input_schema=_obj_schema(
-            {"dry_run": {"type": "boolean"}, "namespace": _NS_PROP}
-        ),
+        input_schema=_obj_schema({"dry_run": {"type": "boolean"}, "namespace": _NS_PROP}),
         output_schema=_obj_schema(
             {"merged": {"type": "integer"}, "candidates": {"type": "integer"}},
             required=["merged", "candidates"],

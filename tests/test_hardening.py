@@ -237,8 +237,7 @@ def test_ids_hash_parts_collision_resistance_fuzz() -> None:
     for i in range(1500):
         arity = rng.randint(1, 5)
         parts = tuple(
-            None if rng.random() < 0.1 else f"{i}:{rng.choice(_BASE_WORDS)}:{rng.randint(0, 999)}"
-            for _ in range(arity)
+            None if rng.random() < 0.1 else f"{i}:{rng.choice(_BASE_WORDS)}:{rng.randint(0, 999)}" for _ in range(arity)
         )
         d = hash_parts(*parts)
         assert len(d) == 24
@@ -447,10 +446,7 @@ def test_secret_redaction_fuzz() -> None:
         assert "mode=read" in masked
 
         msg = (
-            f"request failed url={uri} "
-            f"Authorization: Bearer {bearer} "
-            f"Proxy-Authorization: Basic {basic} "
-            f"{ekey}={eval_}"
+            f"request failed url={uri} Authorization: Bearer {bearer} Proxy-Authorization: Basic {basic} {ekey}={eval_}"
         )
         cleaned = redact_secret(msg)
         for leak in (passwd, qval, bearer, basic, eval_):

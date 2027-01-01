@@ -14,7 +14,7 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from tigermem.code import (
+from tigermem.code import (  # noqa: E402
     CodeParseError,
     at_commit,
     available_parsers,
@@ -29,7 +29,7 @@ from tigermem.code import (
     parse_python_ast,
     supported_languages,
 )
-from tigermem.sync import PathContainmentError
+from tigermem.sync import PathContainmentError  # noqa: E402
 
 
 class TestCodeGraph(unittest.TestCase):
@@ -63,7 +63,7 @@ class TestCodeGraph(unittest.TestCase):
         self.assertEqual(status["python"], "stdlib_ast")
 
     def test_python_ast_parser_extracts_symbols_edges_routes_and_tests(self) -> None:
-        source = '''
+        source = """
 import os
 from pathlib import Path
 
@@ -84,11 +84,13 @@ async def fetch_user(user_id):
 
 def test_fetch_user():
     assert helper_load(1)["id"] == 1
-'''
+"""
         parsed = parse_python_ast(source, "app/users.py")
         self.assertEqual(parsed.parser, "stdlib_ast")
         sym_names = {s.name for s in parsed.symbols}
-        self.assertTrue({"BaseService", "UserService", "get_user", "helper_load", "fetch_user", "test_fetch_user"} <= sym_names)
+        self.assertTrue(
+            {"BaseService", "UserService", "get_user", "helper_load", "fetch_user", "test_fetch_user"} <= sym_names
+        )
         self.assertIn("os", parsed.imports)
         self.assertIn("pathlib.Path", parsed.imports)
 
@@ -113,16 +115,11 @@ def test_fetch_user():
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "core.py").write_text(
-                "def db_query(sql):\n"
-                "    return sql\n\n"
-                "def unused_helper():\n"
-                "    return 42\n",
+                "def db_query(sql):\n    return sql\n\ndef unused_helper():\n    return 42\n",
                 encoding="utf-8",
             )
             (root / "service.py").write_text(
-                "from core import db_query\n\n"
-                "def load_account(acct_id):\n"
-                "    return db_query(f'SELECT {acct_id}')\n",
+                "from core import db_query\n\ndef load_account(acct_id):\n    return db_query(f'SELECT {acct_id}')\n",
                 encoding="utf-8",
             )
             (root / "api.py").write_text(
@@ -190,9 +187,8 @@ def test_fetch_user():
             self.assertIn("load_account", {i.name for i in fallback.impacted})
 
             # Workspace containment on index_code.
-            with tempfile.TemporaryDirectory() as other:
-                with self.assertRaises(PathContainmentError):
-                    index_code(other, workspace_root=root)
+            with tempfile.TemporaryDirectory() as other, self.assertRaises(PathContainmentError):
+                index_code(other, workspace_root=root)
 
             # Export graph facts format sanity.
             facts = graph.to_graph_facts()

@@ -78,9 +78,7 @@ class TestCLI(unittest.TestCase):
                 target = Path(tmp) / f"{agent}.json"
                 if agent == "claude":
                     target.write_text(json.dumps({"mcpServers": {"other": {"command": "x"}}}), encoding="utf-8")
-                code, out = self._run_capture(
-                    ["install", agent, "--tools", "write", "--config-path", str(target)]
-                )
+                code, out = self._run_capture(["install", agent, "--tools", "write", "--config-path", str(target)])
                 self.assertEqual(code, 0)
                 self.assertTrue(json.loads(out)["installed"])
                 saved = json.loads(target.read_text(encoding="utf-8"))

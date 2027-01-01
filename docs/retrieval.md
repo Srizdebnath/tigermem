@@ -8,6 +8,7 @@ TigerMem retrieval combines deterministic lexical scoring, graph traversal, bite
    - `bm25`: Okapi BM25 (`k1=1.5`, `b=0.75`) over ASCII alphanumeric lowercase tokens.
    - `synonyms`: Expands query tokens at query time using schema synonyms without mutating canonical IDs.
    - `embeddings`: Cosine similarity when an `Embedder` is provided (raises `embedder_required` otherwise).
+   - `tigervector`: Server-side vector search via `GraphStore.vector_search()` on TigerVector-enabled TigerGraph graphs (async `retrieve` only; requires an `Embedder` and raises `tigervector_not_configured` when the index is not set up).
 2. **Bitemporal Filtering:**
    - `as_of`: Filters facts by valid/event time (when the fact held in the world).
    - `known_at`: Filters facts by ingestion/assertion time (when the graph knew the fact).

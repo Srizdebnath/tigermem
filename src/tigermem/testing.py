@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from tigermem.stores._docrows import StoreError, ValidationError
 
@@ -192,9 +193,7 @@ async def run_store_contract(factory: StoreFactory) -> None:
         assert deleted_edges == 1
         assert len(await store.list_edge_versions(ns1, "relation:ada_works_at")) == 1
 
-        deleted_touching = await store.delete_edges_touching_by_type(
-            ns1, "person:grace", "MENTORS", label="Entity"
-        )
+        deleted_touching = await store.delete_edges_touching_by_type(ns1, "person:grace", "MENTORS", label="Entity")
         assert deleted_touching == 1
 
         deleted_by = await store.delete_nodes_by(ns1, "Entity", where={"ok": True})
