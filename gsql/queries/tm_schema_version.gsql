@@ -1,0 +1,9 @@
+// Idempotent schema and query version marker for TigerMem.
+// TigerGraphStore checks this query during initialize() to decide whether
+// schema/query installation is current without triggering unnecessary DDL.
+
+CREATE OR REPLACE QUERY tm_schema_version() FOR GRAPH tigermem {
+  INT schema_version = 1;
+  STRING schema_name = "TMNode+TMEdge";
+  PRINT schema_version, schema_name;
+}
