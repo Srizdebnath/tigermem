@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "phase-*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package and dev dependencies
+        run: |
+          if [ -d src/tigermem ]; then
+            python -m pip install --upgrade pip
+            pip install -e ".[dev]"
+          else
+            echo "src/tigermem not yet present; skipping editable install."
+          fi
+      - name: Lint and type-check
+        run: |
+          if [ -d src/tigermem ]; then
+            ruff check src tests
+            ruff format --check src tests
+            pyright
+          else
+            echo "src/tigermem not yet present; skipping Python lint/typecheck."
+          fi
+      - name: Run Python tests
+        run: |
+          if [ -d tests ] && ls tests/test_*.py >/dev/null 2>&1; then
+            pytest
+          else
+            echo "No Python tests yet; skipping pytest."
+          fi
+
+  typescript:
+    name: TypeScript (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: typescript
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["20", "22"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+      - name: Lint, typecheck, build, and test
+        run: |
+          if [ -d src ]; then
+            npm run lint
+            npm run typecheck
+            npm run build
+            if ls test/*.test.ts >/dev/null 2>&1; then
+              npm test
+            else
+              echo "No TS tests yet; skipping npm test."
+            fi
+          else
+            echo "typescript/src not yet present; skipping TS checks."
+          fi
+
+  conformance:
+    name: Python / TypeScript Conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check byte-for-byte parity
+        run: |
+          if [ -f typescript/test/conformance/py_side.py ] && [ -f typescript/test/conformance/ts_side.ts ]; then
+            python -m pip install -e ".[dev]"
+            npm --prefix typescript install --no-audit --no-fund
+            python typescript/test/conformance/py_side.py > /tmp/tigermem-py.json
+            npm --prefix typescript exec tsx test/conformance/ts_side.ts > /tmp/tigermem-ts.json
+            diff -u /tmp/tigermem-py.json /tmp/tigermem-ts.json
+          else
+            echo "Conformance suite not yet present; skipping."
+          fi
+
+  savanna-integration:
+    name: Savanna Cloud Integration
+    runs-on: ubuntu-latest
+    if: ${{ vars.TIGERMEM_SAVANNA_ENABLED == 'true' }}
+    env:
+      TIGERMEM_TG_HOST: ${{ secrets.TIGERMEM_TG_HOST }}
+      TIGERMEM_TG_GRAPH: ${{ secrets.TIGERMEM_TG_GRAPH }}
+      TIGERMEM_TG_TOKEN: ${{ secrets.TIGERMEM_TG_TOKEN }}
+      TIGERMEM_TG_SECRET: ${{ secrets.TIGERMEM_TG_SECRET }}
+      TIGERMEM_TG_PORT: "443"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run live Savanna Cloud contract tests
+        run: |
+          if [ -n "$TIGERMEM_TG_HOST" ] && [ -n "$TIGERMEM_TG_GRAPH" ] && [ -f tests/test_store_contract.py ]; then
+            python -m pip install -e ".[dev,tigergraph]"
+            pytest tests/test_store_contract.py
+          else
+            echo "Savanna Cloud secrets not configured; skipping live integration tests."
+          fi
