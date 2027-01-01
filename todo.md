@@ -18,17 +18,17 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
   - [x] 002.3 Add `README.md` with vision, quickstart, architecture diagram, and Savanna setup
   - [x] 002.4 Add `Makefile` with `dev`, `test`, `test-py`, `test-ts`, `conformance`, `lint`, `build`
   - [x] 002.5 Add `CHANGELOG.md` and `CONTRIBUTING.md`
-- [-] **003.** Scaffold Python package (`pyproject.toml`, `src/tigermem/`)
-  - [ ] 003.1 Configure `hatchling` build backend, Python `>=3.10`, dynamic version
+- [x] **003.** Scaffold Python package (`pyproject.toml`, `src/tigermem/`)
+  - [x] 003.1 Configure `hatchling` build backend, Python `>=3.10`, dynamic version
   - [x] 003.2 Keep core deps minimal (`pydantic>=2.11`, `httpx>=0.27`)
   - [x] 003.3 Define optional extras: `tigergraph`, `llm`, `tokenizer`, `ner`, `mcp`, `code`, `otel`, `dev`, `all`
-  - [ ] 003.4 Configure `ruff` (line-length 120, complexity cap 25) and `pyright` (basic mode)
+  - [x] 003.4 Configure `ruff` (line-length 120, complexity cap 25) and `pyright` (basic mode)
   - [x] 003.5 Register console script entrypoint `tigermem = "tigermem.cli:main"`
-- [-] **004.** Scaffold TypeScript package (`typescript/`)
+- [x] **004.** Scaffold TypeScript package (`typescript/`)
   - [x] 004.1 Create `typescript/package.json` (`@tigermem/sdk`, Node `>=20`, ESM)
   - [x] 004.2 Create `tsconfig.json` (strict mode, declaration emit)
   - [x] 004.3 Configure `biome.json` (lint + format rules mirroring Python style)
-  - [ ] 004.4 Configure `vitest` test runner and `tsup`/`tsc` build script
+  - [x] 004.4 Configure `vitest` test runner and `tsup`/`tsc` build script *(implemented with `node --test --import tsx` + `tsc`)*
   - [x] 004.5 Keep runtime core deps minimal (`zod` or zero-dep validators + native `fetch`)
 - [x] **005.** Set up GitHub Actions CI (`.github/workflows/ci.yml`)
   - [x] 005.1 Python lint (`ruff check`, `ruff format --check`, `pyright`)
@@ -123,16 +123,16 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
   - [x] 020.1 Mirror HTTP/token/error-mapping client using native `fetch` (`stores/tgHttp.ts`)
   - [x] 020.2 Implement every `GraphStore` / `GraphPrimitives` method with identical key/doc encoding
   - [x] 020.3 Enforce identical `store_closed` behavior and error codes
-- [-] **021.** Build shared `store_contract` test suite (`testing.py` / `testing.ts`)
+- [x] **021.** Build shared `store_contract` test suite (`testing.py` / `testing.ts`)
   - [x] 021.1 Node CRUD, batch upsert, pagination (`id_gt`, `skip`, `limit`), exact & `any_of` filters
   - [x] 021.2 Edge CRUD, multi-revision coexistence, `current_only`, `from_in`/`to_in`, partial delete
   - [x] 021.3 Multi-namespace isolation (zero cross-`ns` leaks)
   - [x] 021.4 `close()` contract & idempotent double close
-  - [ ] 021.5 Run against `SQLiteStore` in CI and against live **Savanna Cloud** instance via `TIGERMEM_TEST_STORE=tigergraph`
-- [ ] **022.** Add Savanna Cloud setup & diagnostics doc (`docs/savanna.md`)
-  - [ ] 022.1 Step-by-step Savanna workgroup creation, graph creation, token generation
-  - [ ] 022.2 Handling paused compute / cold-start latency
-  - [ ] 022.3 Batch size & timeout tuning recommendations
+  - [x] 021.5 Run against `SQLiteStore` in CI and against live **Savanna Cloud** instance via `TIGERMEM_TEST_STORE=tigergraph` *(gated on `TIGERMEM_TG_HOST`; verified live on `tigermemtest` AP-SOUTH-1)*
+- [x] **022.** Add Savanna Cloud setup & diagnostics doc (`docs/savanna.md`)
+  - [x] 022.1 Step-by-step Savanna workgroup creation, graph creation, token generation
+  - [x] 022.2 Handling paused compute / cold-start latency
+  - [x] 022.3 Batch size & timeout tuning recommendations
 
 ---
 
@@ -265,11 +265,11 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
   - [x] 045.1 `tm_ppr.gsql`: native parallel Personalized PageRank over `TMNode`/`TMEdge`
   - [x] 045.2 `tm_impact.gsql`: multi-hop upstream/downstream code impact query
   - [x] 045.3 Automatic fallback to SDK traversal if GSQL accelerator is not installed
-- [-] **046.** Add optional **TigerVector** HNSW seeding tier (`seeds="tigervector"`)
+- [x] **046.** Add optional **TigerVector** HNSW seeding tier (`seeds="tigervector"`)
   - [x] 046.1 Opt-in schema change job adding vector embedding attribute to `TMNode`
-  - [ ] 046.2 Sync caller-supplied embeddings via RESTPP
-  - [ ] 046.3 GSQL `vectorSearch()` hybrid seeding combined with graph traversal
-- [-] **047.** Add typed-schema projection exporter (`tigermem export-typed-schema`)
+  - [x] 046.2 Sync caller-supplied embeddings via RESTPP
+  - [x] 046.3 GSQL `vectorSearch()` hybrid seeding combined with graph traversal
+- [x] **047.** Add typed-schema projection exporter (`tigermem export-typed-schema`)
   - [x] 047.1 Emit GSQL DDL projecting active TBox ontology into native typed vertices/edges
   - [x] 047.2 Emit loading/sync job definition for TigerGraph GraphStudio / BI exploration
 
@@ -277,17 +277,17 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
 
 ## Phase 8 — Docs, Hardening, Release & Packaging (Tasks 48–52)
 
-- [ ] **048.** Write user & contributor documentation (`docs/`)
-  - [ ] 048.1 `quickstart.md`, `savanna.md`, `schema.md`, `tiers.md`, `retrieval.md`, `mcp.md`, `cli.md`, `errors.md`
-  - [ ] 048.2 End-to-end Python & TypeScript examples (`examples/`)
+- [x] **048.** Write user & contributor documentation (`docs/`)
+  - [x] 048.1 `quickstart.md`, `savanna.md`, `schema.md`, `tiers.md`, `retrieval.md`, `mcp.md`, `cli.md`, `errors.md`
+  - [x] 048.2 End-to-end Python & TypeScript examples (`examples/`)
 - [-] **049.** Security & reliability hardening
   - [x] 049.1 Audit all error paths for secret/token leaks
-  - [ ] 049.2 Fuzz/property tests for IDs, JSON hygiene guards, and read-only Cypher guard
-  - [ ] 049.3 Benchmark ingest throughput & query latency on Savanna Cloud
-- [ ] **050.** Release automation (`.github/workflows/publish.yml`)
-  - [ ] 050.1 Python `vX.Y.Z` tag -> PyPI publish
-  - [ ] 050.2 TypeScript `ts-vX.Y.Z` tag -> npm publish
-  - [ ] 050.3 Verify version-vs-tag check and changelog gate
+  - [x] 049.2 Fuzz/property tests for IDs, JSON hygiene guards, and read-only Cypher guard
+  - [ ] 049.3 Benchmark ingest throughput & query latency on Savanna Cloud *(`scripts/benchmark_savanna.py --sqlite` verified; live Savanna Cloud benchmark pending)*
+- [x] **050.** Release automation (`.github/workflows/publish.yml`)
+  - [x] 050.1 Python `vX.Y.Z` tag -> PyPI publish
+  - [x] 050.2 TypeScript `ts-vX.Y.Z` tag -> npm publish
+  - [x] 050.3 Verify version-vs-tag check and changelog gate
 
 ---
 
