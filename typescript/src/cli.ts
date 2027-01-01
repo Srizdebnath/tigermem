@@ -5,8 +5,10 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { exportTypedSchema } from "./exportTgSchema.ts";
+import type { TBoxOntology } from "./exportTgSchema.ts";
 import { runStdioServer } from "./mcp.ts";
-import { GraphSettings, createStore, redactSecrets } from "./runtime.ts";
+import { GraphSettings, createStore, openClient, redactSecrets } from "./runtime.ts";
 import type { GraphSettingsOverrides } from "./runtime.ts";
 
 export const SUPPORTED_AGENTS = ["claude", "cursor", "codex", "vscode", "gemini", "windsurf"] as const;
@@ -112,7 +114,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 	const command = positionals[0];
 	if (!command || flags.help) {
 		process.stdout.write(
-			"Usage: tigermem [--store sqlite|tigergraph] [--namespace ns] <doctor|init|install|mcp> [options]\n",
+			"Usage: tigermem [--store sqlite|tigergraph] [--namespace ns] <doctor|init|install|export-typed-schema|mcp> [options]\n",
 		);
 		return command ? 0 : 1;
 	}
@@ -218,6 +220,64 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
 		}
 		emit(report);
 		return 0;
+	}
+
+	if (command === "export-typed-schema") {
+		try {
+			const schemaFile = flagString(flags, "schema-file");
+			const schemaJson = flagString(flags, "schema-json");
+			let tbox: TBoxOntology | null = null;
+			if (schemaFile) {
+				tbox = JSON.parse(fs.readFileSync(schemaFile, "utf8")) as TBoxOntology;
+			} else if (schemaJson) {
+				tbox = JSON.parse(schemaJson) as TBoxOntology;
+			} else {
+				const client = await openClient(settings);
+				try {
+					if (typeof client.initialize === "function") await client.initialize();
+					tbox = (await client.loadSchema()) as unknown as TBoxOntology | null;
+				} finally {
+					if (typeof client.close === "function") await client.close();
+				}
+				if (!tbox) {
+					process.stderr.write("No schema found in namespace; pass --schema-file or --schema-json.\n");
+					return 1;
+				}
+			}
+			const graphName = flagString(flags, "graph-name") ?? "TigerMemTyped";
+			const jobName = flagString(flags, "job-name") ?? "load_tigermem_projection";
+			const vecDimRaw = flagString(flags, "vector-dim");
+			const vectorDim = vecDimRaw !== undefined ? Number(vecDimRaw) : undefined;
+			const exported = exportTypedSchema(tbox, {
+				graphName,
+				jobName,
+				vectorDim,
+				includeReverseEdges: !flags["no-reverse-edges"],
+			});
+			const outputDir = flagString(flags, "output-dir");
+			if (outputDir) {
+				fs.mkdirSync(outputDir, { recursive: true });
+				const base = exported.graphName.toLowerCase();
+				const schemaPath = path.join(outputDir, `${base}_schema.gsql`);
+				const loadingPath = path.join(outputDir, `${base}_loading_job.gsql`);
+				fs.writeFileSync(schemaPath, `${exported.schemaDdl}\n`, "utf8");
+				fs.writeFileSync(loadingPath, `${exported.loadingJobDdl}\n`, "utf8");
+				const written: Record<string, string> = { schema: schemaPath, loading_job: loadingPath };
+				if (exported.vectorDdl) {
+					const vecPath = path.join(outputDir, `${base}_vectors.gsql`);
+					fs.writeFileSync(vecPath, `${exported.vectorDdl}\n`, "utf8");
+					written.vectors = vecPath;
+				}
+				emit(written);
+				return 0;
+			}
+			process.stdout.write(`${exported.combinedGsql}\n`);
+			return 0;
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			process.stderr.write(`Error: ${redactSecrets(msg, settings)}\n`);
+			return 1;
+		}
 	}
 
 	if (command === "mcp") {

@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from ._export_tg_schema import export_typed_schema, export_typed_schema_to_files
 from .mcp.server import run_stdio_server
 from .runtime import (
     VALID_LEVELS,
@@ -412,6 +413,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_mma.add_argument("--json", required=True)
     mnt_sub.add_parser("doctor")
 
+    # export-typed-schema
+    p_ets = sub.add_parser(
+        "export-typed-schema",
+        help="Export a TBox schema as native typed TigerGraph GSQL DDL + loading job.",
+    )
+    p_ets.add_argument("--schema-file", default=None, help="Path to a JSON TBox schema file.")
+    p_ets.add_argument("--schema-json", default=None, help="Inline JSON TBox schema object.")
+    p_ets.add_argument("--graph-name", default="TigerMemTyped", help="Target TigerGraph graph name.")
+    p_ets.add_argument("--job-name", default="load_tigermem_projection", help="GSQL loading job name.")
+    p_ets.add_argument("--vector-dim", type=int, default=None, help="Optional TigerVector embedding dimension.")
+    p_ets.add_argument("--output-dir", default=None, help="Write generated .gsql files to this directory.")
+    p_ets.add_argument("--no-reverse-edges", action="store_true", help="Omit REVERSE_EDGE declarations.")
+
     # mcp
     p_mcp = sub.add_parser("mcp", help="Run the TigerMem MCP server over stdio.")
     p_mcp.add_argument("--tools", choices=VALID_TOOL_MODES, default=None, help="Expose read-only or write tools.")
@@ -587,6 +601,43 @@ def _dispatch_resource(args: argparse.Namespace, client: Any) -> Any:
     raise ValueError(f"Unsupported command: {cmd}")
 
 
+def _cmd_export_typed_schema(args: argparse.Namespace, settings: GraphSettings) -> int:
+    tbox: Any = None
+    if args.schema_file:
+        tbox = json.loads(Path(args.schema_file).read_text(encoding="utf-8"))
+    elif args.schema_json:
+        tbox = json.loads(args.schema_json)
+    else:
+        tbox = asyncio.run(_with_client(settings, lambda client: client.load_schema()))
+        if tbox is None:
+            print(
+                "No schema found in namespace; pass --schema-file or --schema-json.",
+                file=sys.stderr,
+            )
+            return 1
+
+    if args.output_dir:
+        paths = export_typed_schema_to_files(
+            tbox,
+            args.output_dir,
+            graph_name=args.graph_name,
+            job_name=args.job_name,
+            vector_dim=args.vector_dim,
+        )
+        _emit({k: str(v) for k, v in paths.items()})
+        return 0
+
+    exported = export_typed_schema(
+        tbox,
+        graph_name=args.graph_name,
+        job_name=args.job_name,
+        vector_dim=args.vector_dim,
+        include_reverse_edges=not args.no_reverse_edges,
+    )
+    print(exported.combined_gsql)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -602,6 +653,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_init(args, settings)
     if args.command == "install":
         return _cmd_install(args, settings)
+    if args.command == "export-typed-schema":
+        try:
+            return _cmd_export_typed_schema(args, settings)
+        except Exception as exc:
+            print(f"Error: {redact_secrets(str(exc), settings)}", file=sys.stderr)
+            return 1
     if args.command == "mcp":
         include_write = settings.mcp_tools in {"write", "all"}
         run_stdio_server(settings=settings, include_write=include_write)

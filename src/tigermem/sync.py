@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
-import hashlib
 import inspect
 import json
 import os
@@ -17,6 +16,8 @@ import unicodedata
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Mapping, Sequence
+
+from .ids import content_hash as _blake2b96_hex
 
 DEFAULT_GLOBS: tuple[str, ...] = ("**/*.md", "**/*.txt")
 DEFAULT_EXCLUDES: tuple[str, ...] = (
@@ -160,9 +161,9 @@ def normalize_text(text: str) -> str:
 
 
 def content_hash(text: str) -> str:
-    """Deterministic blake2b-512 prefix (24 hex chars / 96 bits) for Py/TS parity."""
+    """Deterministic BLAKE2b-96 hex digest (24 chars) reusing ``ids.content_hash``."""
     normalized = normalize_text(text)
-    return hashlib.blake2b(normalized.encode("utf-8"), digest_size=64).hexdigest()[:24]
+    return _blake2b96_hex(normalized.encode("utf-8"))
 
 
 def resolve_within_workspace(
