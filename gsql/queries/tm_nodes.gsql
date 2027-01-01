@@ -1,0 +1,58 @@
+// TigerMem node primitive queries (TigerGraph 4.x / Savanna Cloud).
+// Parameterized GSQL — zero string interpolation of user data.
+
+CREATE OR REPLACE QUERY tm_match_nodes(
+  STRING ns_filter,
+  STRING label_filter = "",
+  STRING id_gt = "",
+  INT skip_n = 0,
+  INT limit_n = 1000
+) FOR GRAPH tigermem {
+  ListAccum<VERTEX<TMNode>> @@matched;
+  Start = {TMNode.*};
+
+  Filtered = SELECT v
+    FROM Start:v
+    WHERE v.ns == ns_filter
+      AND (label_filter == "" OR v.label == label_filter OR v.extra_label == label_filter)
+      AND (id_gt == "" OR v.node_id > id_gt)
+    ORDER BY v.node_id ASC
+    LIMIT limit_n OFFSET skip_n;
+
+  @@matched = SELECT v FROM Filtered:v;
+  PRINT Filtered AS nodes;
+}
+
+CREATE OR REPLACE QUERY tm_count_nodes(
+  STRING ns_filter = "",
+  STRING label_filter = ""
+) FOR GRAPH tigermem {
+  SumAccum<INT> @@total;
+  MapAccum<STRING, SumAccum<INT>> @@by_ns;
+  Start = {TMNode.*};
+
+  Res = SELECT v
+    FROM Start:v
+    WHERE (ns_filter == "" OR v.ns == ns_filter)
+      AND (label_filter == "" OR v.label == label_filter OR v.extra_label == label_filter)
+    ACCUM
+      @@total += 1,
+      @@by_ns += (v.ns -> 1);
+
+  PRINT @@total AS count, @@by_ns AS by_ns;
+}
+
+CREATE OR REPLACE QUERY tm_delete_nodes_batch(
+  SET<STRING> pks
+) FOR GRAPH tigermem {
+  SumAccum<INT> @@deleted;
+  Start = {TMNode.*};
+
+  Targets = SELECT v
+    FROM Start:v
+    WHERE pks.contains(v.pk)
+    ACCUM @@deleted += 1;
+
+  DELETE v FROM Targets:v;
+  PRINT @@deleted AS deleted;
+}

@@ -1,0 +1,33 @@
+// TigerMem fixed generic graph schema for TigerGraph 4.x / Savanna Cloud.
+// Zero DDL churn: arbitrary entity/relation types live inside JSON `doc` payloads
+// with indexed scalar attributes for namespace isolation and fast filtering.
+//
+// Composite key conventions:
+//   TMNode.pk       = "<ns>\x1f<label>\x1f<node_id>"
+//   TMEdge.edge_key = "<edge_id>#<revision>"  (edge DISCRIMINATOR)
+//
+// Schema version marker: 1
+
+CREATE VERTEX TMNode (
+  PRIMARY_ID pk STRING,
+  ns STRING,
+  label STRING,
+  extra_label STRING,
+  node_id STRING,
+  doc STRING
+) WITH primary_id_as_attribute="true";
+
+CREATE DIRECTED EDGE TMEdge (
+  FROM TMNode, TO TMNode,
+  DISCRIMINATOR (edge_key STRING),
+  ns STRING,
+  edge_type STRING,
+  edge_id STRING,
+  revision INT,
+  is_current BOOL,
+  from_label STRING,
+  to_label STRING,
+  doc STRING
+);
+
+CREATE GRAPH tigermem (TMNode, TMEdge);

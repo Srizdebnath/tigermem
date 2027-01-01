@@ -1,0 +1,111 @@
+// TigerMem edge primitive queries (TigerGraph 4.x / Savanna Cloud).
+// Parameterized GSQL supporting bitemporal versioned edges via DISCRIMINATOR (edge_key).
+
+CREATE OR REPLACE QUERY tm_match_edges(
+  STRING ns_filter,
+  STRING from_label = "",
+  STRING to_label = "",
+  STRING edge_type = "",
+  STRING from_id = "",
+  STRING to_id = "",
+  BOOL current_only = TRUE,
+  STRING id_gt = "",
+  INT skip_n = 0,
+  INT limit_n = 1000
+) FOR GRAPH tigermem {
+  ListAccum<EDGE> @@edges;
+  Start = {TMNode.*};
+
+  Matched = SELECT t
+    FROM Start:s -(TMEdge:e)- TMNode:t
+    WHERE e.ns == ns_filter
+      AND (from_label == "" OR e.from_label == from_label)
+      AND (to_label == "" OR e.to_label == to_label)
+      AND (edge_type == "" OR e.edge_type == edge_type)
+      AND (from_id == "" OR s.node_id == from_id)
+      AND (to_id == "" OR t.node_id == to_id)
+      AND (current_only == FALSE OR e.is_current == TRUE)
+      AND (id_gt == "" OR e.edge_id > id_gt)
+    ACCUM @@edges += e;
+
+  PRINT @@edges AS edges;
+}
+
+CREATE OR REPLACE QUERY tm_get_edge_versions(
+  STRING ns_filter,
+  STRING target_edge_id
+) FOR GRAPH tigermem {
+  ListAccum<EDGE> @@versions;
+  Start = {TMNode.*};
+
+  Found = SELECT t
+    FROM Start:s -(TMEdge:e)- TMNode:t
+    WHERE e.ns == ns_filter
+      AND e.edge_id == target_edge_id
+    ACCUM @@versions += e;
+
+  PRINT @@versions AS versions;
+}
+
+CREATE OR REPLACE QUERY tm_count_edge_versions(
+  STRING ns_filter = "",
+  BOOL current_only = FALSE
+) FOR GRAPH tigermem {
+  SumAccum<INT> @@total;
+  MapAccum<STRING, SumAccum<INT>> @@by_ns;
+  Start = {TMNode.*};
+
+  Scanned = SELECT t
+    FROM Start:s -(TMEdge:e)- TMNode:t
+    WHERE (ns_filter == "" OR e.ns == ns_filter)
+      AND (current_only == FALSE OR e.is_current == TRUE)
+    ACCUM
+      @@total += 1,
+      @@by_ns += (e.ns -> 1);
+
+  PRINT @@total AS count, @@by_ns AS by_ns;
+}
+
+CREATE OR REPLACE QUERY tm_delete_edges_by_id(
+  STRING ns_filter,
+  STRING target_edge_id,
+  SET<INT> revisions
+) FOR GRAPH tigermem {
+  SumAccum<INT> @@deleted;
+  Start = {TMNode.*};
+
+  Targets = SELECT t
+    FROM Start:s -(TMEdge:e)- TMNode:t
+    WHERE e.ns == ns_filter
+      AND e.edge_id == target_edge_id
+      AND (revisions.size() == 0 OR revisions.contains(e.revision))
+    ACCUM
+      @@deleted += 1,
+      DELETE(e);
+
+  PRINT @@deleted AS deleted;
+}
+
+CREATE OR REPLACE QUERY tm_delete_edges_touching(
+  STRING ns_filter,
+  STRING target_node_id,
+  STRING edge_type = "",
+  STRING target_label = ""
+) FOR GRAPH tigermem {
+  SumAccum<INT> @@deleted;
+  Start = {TMNode.*};
+
+  Targets = SELECT t
+    FROM Start:s -(TMEdge:e)- TMNode:t
+    WHERE e.ns == ns_filter
+      AND (edge_type == "" OR e.edge_type == edge_type)
+      AND (
+        (s.node_id == target_node_id AND (target_label == "" OR s.label == target_label))
+        OR (t.node_id == target_node_id AND (target_label == "" OR t.label == target_label))
+      )
+    ACCUM
+      @@deleted += 1,
+      DELETE(e);
+
+  PRINT @@deleted AS deleted;
+}
