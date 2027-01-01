@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@tigermem/sdk.svg)](https://www.npmjs.com/package/@tigermem/sdk)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/Srizdebnath/tigermem/blob/main/LICENSE)
 
-**TigerMem** is an open-source, TigerGraph-native **temporal context and knowledge graph SDK** for TypeScript and Node.js (Node >= 20). It turns unstructured text, documentation, and source code into a versioned, source-backed context graph that can be queried through this SDK, a CLI, MCP, and the companion Python package [`tigermem`](https://pypi.org/project/tigermem/).
+**TigerMem** is an open-source, TigerGraph-native **temporal context and knowledge graph SDK** for TypeScript and Node.js (Node >= 22.5). It turns unstructured text, documentation, and source code into a versioned, source-backed context graph that can be queried through this SDK, a CLI, MCP, and the companion Python package [`tigermem`](https://pypi.org/project/tigermem/).
 
 This package is the TypeScript mirror of the Python SDK: identical wire formats, ID derivation, and conformance-tested behavior.
 
@@ -56,9 +56,13 @@ npx -p @tigermem/sdk tigermem --help
 - **Code graph & sync:** incremental filesystem sync, multi-language code graph extraction, and impact analysis.
 - **CLI & MCP:** JSON-RPC 2.0 MCP server and command-line tooling mirrored with the Python package.
 
+## Benchmarks
+
+The repository README contains measured ingest-throughput and retrieval-latency charts for both `SQLiteStore` and live TigerGraph Savanna Cloud, with the raw workload, numbers, methodology, and reproduction commands: <https://github.com/Srizdebnath/tigermem#benchmarks>
+
 ## Links
 
-- Repository, documentation, and benchmarks: <https://github.com/Srizdebnath/tigermem>
+- Repository and documentation: <https://github.com/Srizdebnath/tigermem>
 - Python package: <https://pypi.org/project/tigermem/>
 
 ## License

@@ -1,6 +1,6 @@
 {
   "name": "@tigermem/sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "TigerGraph-native temporal context and knowledge graph SDK for TypeScript and Node.js",
   "type": "module",
   "license": "Apache-2.0",
@@ -10,7 +10,7 @@
     "directory": "typescript"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.5"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

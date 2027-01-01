@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 760 360" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="760" height="360" fill="#ffffff"/>
+<text x="40" y="34" font-size="19" font-weight="700" fill="#191919">Retrieval latency (ms, log scale)</text>
+<text x="40" y="56" font-size="13" fill="#666666">child_nodes traversal, 50 queries per hop tier</text>
+<rect x="40" y="65" width="12" height="12" rx="2" fill="#257de0"/><text x="58" y="75" font-size="13" fill="#191919">SQLiteStore (local)</text>
+<rect x="260" y="65" width="12" height="12" rx="2" fill="#f47230"/><text x="278" y="75" font-size="13" fill="#191919">TigerGraph (Savanna Cloud)</text>
+<text x="400" y="64" font-size="15" font-weight="600" fill="#191919" text-anchor="middle">Single-hop vs two-hop, p50/p95</text>
+<line x1="110" y1="280.0" x2="690" y2="280.0" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="284.0" font-size="11" fill="#666666" text-anchor="end">0.01</text>
+<line x1="110" y1="252.9" x2="690" y2="252.9" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="256.9" font-size="11" fill="#666666" text-anchor="end">0.1</text>
+<line x1="110" y1="225.7" x2="690" y2="225.7" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="229.7" font-size="11" fill="#666666" text-anchor="end">1</text>
+<line x1="110" y1="198.6" x2="690" y2="198.6" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="202.6" font-size="11" fill="#666666" text-anchor="end">10</text>
+<line x1="110" y1="171.4" x2="690" y2="171.4" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="175.4" font-size="11" fill="#666666" text-anchor="end">100</text>
+<line x1="110" y1="144.3" x2="690" y2="144.3" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="148.3" font-size="11" fill="#666666" text-anchor="end">1,000</text>
+<line x1="110" y1="117.1" x2="690" y2="117.1" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="121.1" font-size="11" fill="#666666" text-anchor="end">10,000</text>
+<line x1="110" y1="90.0" x2="690" y2="90.0" stroke="#e5e5e5" stroke-width="1"/><text x="102" y="94.0" font-size="11" fill="#666666" text-anchor="end">100,000</text>
+<text x="66" y="185" font-size="11" fill="#666666" text-anchor="middle" transform="rotate(-90 66 185)">milliseconds</text>
+<path d="M 125.5 280.0 L 125.5 275.8 Q 125.5 271.8 129.5 271.8 L 177.5 271.8 Q 181.5 271.8 181.5 275.8 L 181.5 280.0 Z" fill="#257de0"/>
+<text x="154" y="264" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">0.02 ms</text>
+<path d="M 183.5 280.0 L 183.5 125.1 Q 183.5 121.1 187.5 121.1 L 235.5 121.1 Q 239.5 121.1 239.5 125.1 L 239.5 280.0 Z" fill="#f47230"/>
+<text x="212" y="113" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">7,163 ms</text>
+<text x="182" y="300" font-size="12" fill="#666666" text-anchor="middle">1-hop p50</text>
+<path d="M 270.5 280.0 L 270.5 273.7 Q 270.5 269.7 274.5 269.7 L 322.5 269.7 Q 326.5 269.7 326.5 273.7 L 326.5 280.0 Z" fill="#257de0"/>
+<text x="298" y="262" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">0.024 ms</text>
+<path d="M 328.5 280.0 L 328.5 118.7 Q 328.5 114.7 332.5 114.7 L 380.5 114.7 Q 384.5 114.7 384.5 118.7 L 384.5 280.0 Z" fill="#f47230"/>
+<text x="356" y="107" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">12,338 ms</text>
+<text x="328" y="300" font-size="12" fill="#666666" text-anchor="middle">1-hop p95</text>
+<path d="M 415.5 280.0 L 415.5 263.1 Q 415.5 259.1 419.5 259.1 L 467.5 259.1 Q 471.5 259.1 471.5 263.1 L 471.5 280.0 Z" fill="#257de0"/>
+<text x="444" y="251" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">0.059 ms</text>
+<path d="M 473.5 280.0 L 473.5 111.6 Q 473.5 107.6 477.5 107.6 L 525.5 107.6 Q 529.5 107.6 529.5 111.6 L 529.5 280.0 Z" fill="#f47230"/>
+<text x="502" y="100" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">22,387 ms</text>
+<text x="472" y="300" font-size="12" fill="#666666" text-anchor="middle">2-hop p50</text>
+<path d="M 560.5 280.0 L 560.5 260.2 Q 560.5 256.2 564.5 256.2 L 612.5 256.2 Q 616.5 256.2 616.5 260.2 L 616.5 280.0 Z" fill="#257de0"/>
+<text x="588" y="248" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">0.075 ms</text>
+<path d="M 618.5 280.0 L 618.5 108.0 Q 618.5 104.0 622.5 104.0 L 670.5 104.0 Q 674.5 104.0 674.5 108.0 L 674.5 280.0 Z" fill="#f47230"/>
+<text x="646" y="96" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">30,493 ms</text>
+<text x="618" y="300" font-size="12" fill="#666666" text-anchor="middle">2-hop p95</text>
+<text x="40" y="344" font-size="11" fill="#666666">Bars: SQLiteStore (blue) vs TigerGraph Savanna Cloud (orange). Direct labels give exact values.</text>
+</svg>

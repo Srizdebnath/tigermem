@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2027-01-01
+
+### Changed
+- TypeScript SDK now requires Node `>=22.5` (the version that provides the built-in `node:sqlite` used by `SQLiteStore`); CI runs Node 22 and 24.
+- Added measured SQLiteStore vs TigerGraph Savanna Cloud benchmark charts, numbers, methodology, reproduction commands, and Savanna proof screenshots to the README.
+
+### Fixed
+- CI conformance workflow now runs `tsx` from the `typescript/` directory, matching `make conformance`, instead of failing to resolve `tsx` from the repository root.
+- Publish workflow skips PyPI/npm upload when the tag's version is already published, so re-runs and local first-publishes are idempotent.
+
 ## [0.1.1] - 2027-01-01
 
 ### Fixed

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/tigermem-logo.jpg" alt="TigerMem Logo" width="480" />
+  <img src="https://raw.githubusercontent.com/Srizdebnath/tigermem/main/docs/images/tigermem-logo.jpg" alt="TigerMem Logo" width="480" />
 </p>
 
 <h1 align="center">TigerMem</h1>
@@ -14,7 +14,7 @@ Flat vector retrieval loses relationships, provenance, and change over time. Tig
 - **Deterministic and idempotent:** Content-addressed source versions, canonical IDs, and idempotent upserts across retries.
 - **Free and deterministic by default:** Capability ladders (`light` / `balanced` / `max` with a `max_tier` ceiling) keep the default tiers free of mandatory LLM or embedding calls.
 - **TigerGraph-native design:** Fixed generic `TMNode` / `TMEdge` schema eliminates DDL churn while using edge discriminators (`edge_key`) for native bitemporal version history and MPP-ready GSQL queries.
-- **Dual-SDK parity:** Python 3.10+ (`tigermem`) and TypeScript / Node 20+ (`@tigermem/sdk`) share identical wire formats and ID derivation, verified by conformance tests.
+- **Dual-SDK parity:** Python 3.10+ (`tigermem`) and TypeScript / Node 22.5+ (`@tigermem/sdk`) share identical wire formats and ID derivation, verified by conformance tests.
 
 ## Architecture
 
@@ -90,7 +90,7 @@ pip install "tigermem[code]"         # tree-sitter code graph indexer
 pip install "tigermem[all]"          # all optional features
 ```
 
-### TypeScript (`Node >= 20`)
+### TypeScript (`Node >= 22.5`)
 
 ```bash
 npm install @tigermem/sdk
@@ -138,6 +138,55 @@ try {
   await mem.close();
 }
 ```
+
+## Benchmarks
+
+Measured on **2027-01-01** with [`scripts/benchmark_savanna.py`](scripts/benchmark_savanna.py) against two real backends: an in-memory `SQLiteStore` and a live **TigerGraph Savanna Cloud** workspace (TigerGraph 4.x, graph `tigermem`, schema from [`gsql/schema.gsql`](gsql/schema.gsql), RESTPP/GSQL over HTTPS). Every number below is read directly from the benchmark's JSON output — nothing is simulated.
+
+**Workload:** 200 nodes, 400 directed `LINKS_TO` edges (2 per node), 50 single-hop `child_nodes` queries and 50 two-hop queries, batch size 50, seed 42, followed by the full `run_store_contract` round trip.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Srizdebnath/tigermem/main/docs/images/benchmark-throughput.svg" alt="Ingest throughput: SQLiteStore vs TigerGraph Savanna Cloud" />
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Srizdebnath/tigermem/main/docs/images/benchmark-latency.svg" alt="Retrieval latency: SQLiteStore vs TigerGraph Savanna Cloud" />
+</p>
+
+| Metric | SQLiteStore (`:memory:`) | TigerGraph Savanna Cloud |
+| --- | ---: | ---: |
+| Node ingest (200 nodes) | 2.21 ms · 90,578 nodes/s | 12,344.82 ms · 16.2 nodes/s |
+| Edge ingest (400 edges) | 13.52 ms · 29,579.4 edges/s | 27,781.20 ms · 14.4 edges/s |
+| Single-hop latency p50 / p95 / p99 | 0.020 / 0.024 / 0.172 ms | 7,163.245 / 12,337.831 / 16,192.641 ms |
+| Two-hop latency p50 / p95 / p99 | 0.059 / 0.075 / 0.079 ms | 22,386.793 / 30,492.714 / 31,689.585 ms |
+| `store_contract` round trip | 2.29 ms | 111,980.51 ms |
+
+**Reading these numbers:** the SQLite column measures local in-process execution of the same `GraphStore` calls. The Savanna Cloud column is dominated by per-call HTTPS round trips from a single developer machine to the public Savanna workspace in that region: every `child_nodes` call is a RESTPP/GSQL request, and the full contract suite issues dozens of sequential requests. It reflects end-to-end client-observed latency for this workspace, not TigerGraph's server-side throughput ceiling; co-locating the client with the workspace and tuning the MPP queries will move it down. Both runs use identical code paths, IDs, and assertions.
+
+**Reproduce:**
+
+```bash
+# 1. Local SQLiteStore
+python scripts/benchmark_savanna.py --sqlite --json > /tmp/tigermem-sqlite.json
+
+# 2. Live TigerGraph Savanna Cloud
+set -a && source .env && set +a
+python scripts/benchmark_savanna.py --json > /tmp/tigermem-savanna.json
+
+# 3. Regenerate the SVG charts above
+python scripts/make_benchmark_charts.py \
+  /tmp/tigermem-sqlite.json /tmp/tigermem-savanna.json docs/images/
+```
+
+**Savanna Cloud workspace proof:** the live workspace and applied schema used for the run, captured in TigerGraph Cloud / GraphStudio:
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Srizdebnath/tigermem/main/docs/images/savanna-workspace.png" alt="TigerGraph Savanna Cloud workspace running" width="720" />
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Srizdebnath/tigermem/main/docs/images/savanna-schema.png" alt="TigerGraph Savanna Cloud schema" width="720" />
+</p>
 
 ## Development
 

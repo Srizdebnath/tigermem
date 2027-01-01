@@ -14,7 +14,7 @@ pip install -e ".[dev]"
 
 Optional extras: `tokenizer`, `ner`, `mcp`, `code`, or `all`. The core install already includes the SQLite and TigerGraph HTTP store backends.
 
-### TypeScript (`Node >= 20`)
+### TypeScript (`Node >= 22.5`)
 
 ```bash
 npm install @tigermem/sdk
