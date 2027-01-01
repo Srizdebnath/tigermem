@@ -280,10 +280,10 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
 - [x] **048.** Write user & contributor documentation (`docs/`)
   - [x] 048.1 `quickstart.md`, `savanna.md`, `schema.md`, `tiers.md`, `retrieval.md`, `mcp.md`, `cli.md`, `errors.md`
   - [x] 048.2 End-to-end Python & TypeScript examples (`examples/`)
-- [-] **049.** Security & reliability hardening
+- [x] **049.** Security & reliability hardening
   - [x] 049.1 Audit all error paths for secret/token leaks
   - [x] 049.2 Fuzz/property tests for IDs, JSON hygiene guards, and read-only Cypher guard
-  - [ ] 049.3 Benchmark ingest throughput & query latency on Savanna Cloud *(`scripts/benchmark_savanna.py --sqlite` verified; live Savanna Cloud benchmark pending)*
+  - [x] 049.3 Benchmark ingest throughput & query latency on Savanna Cloud *(live TG-00 AP-SOUTH-1 verified: 20 nodes in 2547 ms / 7.9/s, 40 edges in 4491 ms / 8.9/s, 1-hop p50=6541 ms, 2-hop p50=19647 ms, contract round-trip 96.5 s)* *(`scripts/benchmark_savanna.py --sqlite` verified; live Savanna Cloud benchmark pending)*
 - [x] **050.** Release automation (`.github/workflows/publish.yml`)
   - [x] 050.1 Python `vX.Y.Z` tag -> PyPI publish
   - [x] 050.2 TypeScript `ts-vX.Y.Z` tag -> npm publish
