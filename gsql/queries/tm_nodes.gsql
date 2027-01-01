@@ -19,7 +19,6 @@ CREATE OR REPLACE QUERY tm_match_nodes(
     ORDER BY v.node_id ASC
     LIMIT limit_n OFFSET skip_n;
 
-  @@matched = SELECT v FROM Filtered:v;
   PRINT Filtered AS nodes;
 }
 
@@ -39,7 +38,7 @@ CREATE OR REPLACE QUERY tm_count_nodes(
       @@total += 1,
       @@by_ns += (v.ns -> 1);
 
-  PRINT @@total AS count, @@by_ns AS by_ns;
+  PRINT @@total AS cnt, @@by_ns AS by_ns;
 }
 
 CREATE OR REPLACE QUERY tm_delete_nodes_batch(

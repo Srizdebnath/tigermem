@@ -324,7 +324,7 @@ export class TigerGraphStore {
       ns_filter: ns,
       label_filter: label ?? "",
     });
-    return Number(extractValue(resp, "count", 0));
+    return Number(extractValue(resp, "cnt", extractValue(resp, "count", 0)));
   }
 
   async countNodesByNs(label?: string): Promise<Record<string, number>> {
@@ -553,7 +553,7 @@ export class TigerGraphStore {
       ns_filter: ns,
       current_only: false,
     });
-    return Number(extractValue(resp, "count", 0));
+    return Number(extractValue(resp, "cnt", extractValue(resp, "count", 0)));
   }
 
   async childNodes(

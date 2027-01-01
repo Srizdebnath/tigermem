@@ -380,7 +380,7 @@ class TigerGraphStore:
             "tm_count_nodes",
             {"ns_filter": ns, "label_filter": label or ""},
         )
-        return int(_extract_result_value(resp, "count", 0))
+        return int(_extract_result_value(resp, "cnt", _extract_result_value(resp, "count", 0)))
 
     async def count_nodes_by_ns(self, label: str | None = None) -> dict[str, int]:
         self._ensure_open()
@@ -637,7 +637,7 @@ class TigerGraphStore:
             "tm_count_edge_versions",
             {"ns_filter": ns, "current_only": False},
         )
-        return int(_extract_result_value(resp, "count", 0))
+        return int(_extract_result_value(resp, "cnt", _extract_result_value(resp, "count", 0)))
 
     async def child_nodes(
         self,
