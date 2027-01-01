@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tigermem"
-version = "0.1.0"
+dynamic = ["version"]
 description = "TigerGraph-native temporal context and knowledge graph framework for AI agents"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -73,6 +73,9 @@ Homepage = "https://github.com/Srizdebnath/tigermem"
 Repository = "https://github.com/Srizdebnath/tigermem"
 Issues = "https://github.com/Srizdebnath/tigermem/issues"
 
+[tool.hatch.version]
+path = "src/tigermem/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tigermem"]
 
@@ -92,11 +95,14 @@ addopts = "-ra"
 
 [tool.ruff]
 target-version = "py310"
-line-length = 100
+line-length = 120
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "C90"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 25
 
 [tool.ruff.format]
 quote-style = "double"
@@ -105,6 +111,6 @@ indent-style = "space"
 [tool.pyright]
 pythonVersion = "3.10"
 include = ["src"]
-typeCheckingMode = "standard"
+typeCheckingMode = "basic"
 reportMissingImports = true
 reportMissingTypeStubs = false

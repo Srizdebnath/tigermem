@@ -1,0 +1,129 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+      - "ts-v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish-python:
+    name: Publish Python (PyPI via OIDC)
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/ts-v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches package version and CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          m = re.fullmatch(r"v(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)", tag)
+          if not m:
+              sys.exit(f"Invalid Python release tag format: {tag!r} (expected vX.Y.Z)")
+          tag_version = m.group(1)
+
+          init_text = Path("src/tigermem/__init__.py").read_text(encoding="utf-8")
+          vm = re.search(r'^__version__\s*=\s*"([^"]+)"', init_text, re.MULTILINE)
+          if not vm:
+              sys.exit("Could not find __version__ in src/tigermem/__init__.py")
+          pkg_version = vm.group(1)
+          if pkg_version != tag_version:
+              sys.exit(f"Version mismatch: tag={tag_version!r} vs src/tigermem/__init__.py={pkg_version!r}")
+
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          header_re = re.compile(rf"^##\s+\[{re.escape(tag_version)}\](?:\s*-\s*\d{{4}}-\d{{2}}-\d{{2}})?\s*$", re.MULTILINE)
+          if not header_re.search(changelog):
+              sys.exit(f"CHANGELOG.md is missing a release section header for [{tag_version}]")
+          print(f"Verified Python release {tag_version} against __init__.py and CHANGELOG.md")
+          PY
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-typescript:
+    name: Publish TypeScript (npm)
+    if: startsWith(github.ref, 'refs/tags/ts-v')
+    runs-on: ubuntu-latest
+    environment: npm
+    defaults:
+      run:
+        working-directory: typescript
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify tag matches package version and CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          node - <<'JS'
+          const fs = require("node:fs");
+          const path = require("node:path");
+
+          const tag = process.env.TAG || "";
+          const match = /^ts-v(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.-]+)?)$/.exec(tag);
+          if (!match) {
+            console.error(`Invalid TypeScript release tag format: ${JSON.stringify(tag)} (expected ts-vX.Y.Z)`);
+            process.exit(1);
+          }
+          const tagVersion = match[1];
+
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          if (pkg.version !== tagVersion) {
+            console.error(`Version mismatch: tag=${tagVersion} vs typescript/package.json=${pkg.version}`);
+            process.exit(1);
+          }
+
+          const changelog = fs.readFileSync(path.join("..", "CHANGELOG.md"), "utf8");
+          const escaped = tagVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const headerRe = new RegExp(`^##\\s+\\[${escaped}\\](?:\\s*-\\s*\\d{4}-\\d{2}-\\d{2})?\\s*$`, "m");
+          if (!headerRe.test(changelog)) {
+            console.error(`CHANGELOG.md is missing a release section header for [${tagVersion}]`);
+            process.exit(1);
+          }
+          console.log(`Verified TypeScript release ${tagVersion} against package.json and CHANGELOG.md`);
+          JS
+
+      - name: Install, test, and build
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+          npm test
+          npm run build
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance
