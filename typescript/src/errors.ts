@@ -319,7 +319,7 @@ export const FIND_HINT = "to look one up by name, use entities.find";
 export const RETYPE_HINT = "use entities.retype to change its type";
 export const DECAY_HINT = "run maintenance.decay(dry_run=False) first";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.3";
 const DOCS_URL = "https://github.com/Srizdebnath/tigermem/blob/{ref}/docs/errors.md";
 
 export interface ErrorOptions {

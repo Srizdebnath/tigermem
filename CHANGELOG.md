@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2027-01-01
+
+### Fixed
+- TypeScript SDK `VERSION` constant now matches `package.json` (`0.1.3`); a regression test reads `package.json` so the constant cannot drift again.
+
 ## [0.1.2] - 2027-01-01
 
 ### Changed
