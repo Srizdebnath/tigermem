@@ -1,0 +1,237 @@
+/**
+ * TigerMem CLI (TypeScript mirror of `src/tigermem/cli.py`).
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { runStdioServer } from "./mcp.ts";
+import { GraphSettings, createStore, redactSecrets } from "./runtime.ts";
+import type { GraphSettingsOverrides } from "./runtime.ts";
+
+export const SUPPORTED_AGENTS = ["claude", "cursor", "codex", "vscode", "gemini", "windsurf"] as const;
+export type SupportedAgent = (typeof SUPPORTED_AGENTS)[number];
+
+function agentConfigPath(agent: SupportedAgent): string {
+	const home = os.homedir();
+	switch (agent) {
+		case "claude":
+			return path.join(home, ".claude.json");
+		case "cursor":
+			return path.join(home, ".cursor", "mcp.json");
+		case "codex":
+			return path.join(home, ".codex", "config.json");
+		case "vscode":
+			return path.join(".vscode", "mcp.json");
+		case "gemini":
+			return path.join(home, ".gemini", "settings.json");
+		case "windsurf":
+			return path.join(home, ".codeium", "windsurf", "mcp_config.json");
+	}
+}
+
+function buildAgentConfig(agent: SupportedAgent, settings: GraphSettings, includeWrite: boolean): Record<string, unknown> {
+	const args = includeWrite ? ["mcp", "--tools", "write"] : ["mcp"];
+	const env: Record<string, string> = {
+		TIGERMEM_STORE: settings.store,
+		TIGERMEM_NAMESPACE: settings.namespace,
+	};
+	if (settings.store === "tigergraph") {
+		if (settings.tgHost) env.TIGERMEM_TG_HOST = settings.tgHost;
+		if (settings.tgGraph) env.TIGERMEM_TG_GRAPH = settings.tgGraph;
+	} else {
+		env.TIGERMEM_SQLITE_PATH = settings.sqlitePath;
+	}
+	const entry = { command: "tigermem", args, env };
+	if (agent === "vscode") {
+		return { servers: { tigermem: { type: "stdio", ...entry } } };
+	}
+	return { mcpServers: { tigermem: entry } };
+}
+
+interface ParsedArgs {
+	flags: Record<string, string | boolean>;
+	positionals: string[];
+}
+
+function parseArgv(argv: string[]): ParsedArgs {
+	const flags: Record<string, string | boolean> = {};
+	const positionals: string[] = [];
+	for (let i = 0; i < argv.length; i += 1) {
+		const token = argv[i];
+		if (token.startsWith("--")) {
+			const eq = token.indexOf("=");
+			if (eq !== -1) {
+				flags[token.slice(2, eq)] = token.slice(eq + 1);
+			} else {
+				const key = token.slice(2);
+				const next = argv[i + 1];
+				if (next !== undefined && !next.startsWith("--")) {
+					flags[key] = next;
+					i += 1;
+				} else {
+					flags[key] = true;
+				}
+			}
+		} else {
+			positionals.push(token);
+		}
+	}
+	return { flags, positionals };
+}
+
+function flagString(flags: Record<string, string | boolean>, key: string): string | undefined {
+	const val = flags[key];
+	return typeof val === "string" ? val : undefined;
+}
+
+function settingsFromFlags(flags: Record<string, string | boolean>): GraphSettings {
+	const overrides: GraphSettingsOverrides = {
+		store: flagString(flags, "store"),
+		namespace: flagString(flags, "namespace"),
+		level: flagString(flags, "level") as GraphSettingsOverrides["level"],
+		maxTier: flagString(flags, "max-tier") as GraphSettingsOverrides["maxTier"],
+		schemaMode: flagString(flags, "schema-mode") as GraphSettingsOverrides["schemaMode"],
+		tgHost: flagString(flags, "tg-host"),
+		tgGraph: flagString(flags, "tg-graph"),
+		tgToken: flagString(flags, "tg-token"),
+		tgSecret: flagString(flags, "tg-secret"),
+		tgPort: flagString(flags, "tg-port") !== undefined ? Number(flagString(flags, "tg-port")) : undefined,
+		sqlitePath: flagString(flags, "sqlite-path"),
+		mcpTools: flagString(flags, "tools") as GraphSettingsOverrides["mcpTools"],
+	};
+	return GraphSettings.fromEnv(process.env, overrides);
+}
+
+function emit(data: unknown): void {
+	process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+}
+
+export async function main(argv: string[] = process.argv.slice(2)): Promise<number> {
+	const { flags, positionals } = parseArgv(argv);
+	const command = positionals[0];
+	if (!command || flags.help) {
+		process.stdout.write(
+			"Usage: tigermem [--store sqlite|tigergraph] [--namespace ns] <doctor|init|install|mcp> [options]\n",
+		);
+		return command ? 0 : 1;
+	}
+
+	let settings: GraphSettings;
+	try {
+		settings = settingsFromFlags(flags);
+	} catch (err) {
+		const msg = err instanceof Error ? err.message : String(err);
+		process.stderr.write(`Configuration error: ${msg}\n`);
+		return 2;
+	}
+
+	if (command === "init") {
+		const envPath = flagString(flags, "path") ?? ".env";
+		const content = [
+			"# TigerMem environment configuration",
+			`TIGERMEM_STORE=${settings.store}`,
+			`TIGERMEM_NAMESPACE=${settings.namespace}`,
+			`TIGERMEM_LEVEL=${settings.level}`,
+			"TIGERMEM_TG_HOST=",
+			"TIGERMEM_TG_GRAPH=",
+			"TIGERMEM_TG_TOKEN=",
+			"TIGERMEM_TG_SECRET=",
+			"TIGERMEM_TG_PORT=443",
+			`TIGERMEM_SQLITE_PATH=${settings.sqlitePath}`,
+			"",
+		].join("\n");
+		if (flags["dry-run"]) {
+			emit({ path: envPath, dry_run: true, content });
+			return 0;
+		}
+		if (fs.existsSync(envPath) && !flags.force) {
+			process.stderr.write(`Refusing to overwrite existing ${envPath} (pass --force to overwrite)\n`);
+			return 1;
+		}
+		fs.mkdirSync(path.dirname(path.resolve(envPath)), { recursive: true });
+		fs.writeFileSync(envPath, content, "utf8");
+		emit({ path: envPath, created: true });
+		return 0;
+	}
+
+	if (command === "install") {
+		const agent = positionals[1] as SupportedAgent | undefined;
+		if (!agent || !SUPPORTED_AGENTS.includes(agent)) {
+			process.stderr.write(`Unsupported agent '${agent ?? ""}'; expected one of: ${SUPPORTED_AGENTS.join(", ")}\n`);
+			return 1;
+		}
+		const includeWrite = settings.mcpTools === "write" || settings.mcpTools === "all";
+		const snippet = buildAgentConfig(agent, settings, includeWrite);
+		const target = flagString(flags, "config-path") ?? agentConfigPath(agent);
+		if (flags["dry-run"]) {
+			emit({ agent, config_path: target, dry_run: true, config: snippet });
+			return 0;
+		}
+		const rootKey = agent === "vscode" ? "servers" : "mcpServers";
+		let existing: Record<string, unknown> = {};
+		if (fs.existsSync(target)) {
+			const raw = fs.readFileSync(target, "utf8").trim();
+			if (raw) existing = JSON.parse(raw) as Record<string, unknown>;
+		}
+		const existingServers = (existing[rootKey] ?? {}) as Record<string, unknown>;
+		existing[rootKey] = { ...existingServers, ...(snippet[rootKey] as Record<string, unknown>) };
+		fs.mkdirSync(path.dirname(path.resolve(target)), { recursive: true });
+		fs.writeFileSync(target, `${JSON.stringify(existing, null, 2)}\n`, "utf8");
+		emit({ agent, config_path: target, installed: true });
+		return 0;
+	}
+
+	if (command === "doctor") {
+		const report: Record<string, unknown> = {
+			ok: true,
+			settings: settings.toSafeObject(),
+			checks: {},
+		};
+		const checks = report.checks as Record<string, unknown>;
+		try {
+			settings.validateForStore();
+			checks.config = { ok: true };
+		} catch (err) {
+			report.ok = false;
+			const msg = err instanceof Error ? err.message : String(err);
+			checks.config = { ok: false, error: redactSecrets(msg, settings) };
+			emit(report);
+			return 1;
+		}
+		try {
+			const store = (await createStore(settings)) as Record<string, any>;
+			checks.storeFactory = { ok: true };
+			if (typeof store.initialize === "function") {
+				await store.initialize();
+				checks.initialize = { ok: true };
+			}
+			if (typeof store.close === "function") {
+				await store.close();
+			}
+		} catch (err) {
+			report.ok = false;
+			const msg = err instanceof Error ? err.message : String(err);
+			checks.store = { ok: false, error: redactSecrets(msg, settings) };
+			emit(report);
+			return 1;
+		}
+		emit(report);
+		return 0;
+	}
+
+	if (command === "mcp") {
+		const includeWrite = settings.mcpTools === "write" || settings.mcpTools === "all";
+		await runStdioServer({ settings, includeWrite });
+		return 0;
+	}
+
+	process.stderr.write(`Unknown command: ${command}\n`);
+	return 1;
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+	main().then((code) => {
+		process.exitCode = code;
+	});
+}
