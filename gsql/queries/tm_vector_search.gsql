@@ -1,0 +1,66 @@
+// TigerMem Phase 7 — Optional TigerVector HNSW hybrid seeding query.
+// Opt-in enhancement: requires an ALTER GRAPH schema change job adding
+//   EMBEDDING embedding (DIMENSION=@VECTOR_DIM@, INDEX_TYPE="HNSW", METRIC="COSINE")
+// to TMNode. Core TigerMem retrieval remains 100% vector-free.
+
+USE GRAPH @GRAPH_NAME@
+
+CREATE OR REPLACE DISTRIBUTED QUERY tm_vector_search(
+  STRING ns_val,
+  LIST<FLOAT> query_vec,
+  INT top_k = 20,
+  INT expand_depth = 1,
+  INT max_neighbors = 100,
+  BOOL current_only = TRUE,
+  SET<STRING> edge_types = ()
+) FOR GRAPH @GRAPH_NAME@ {
+  TYPEDEF TUPLE<STRING node_id, STRING label, DOUBLE score, INT hop, STRING doc> VectorSeed;
+
+  OrAccum @visited;
+  MaxAccum<DOUBLE> @sim_score;
+  MinAccum<INT> @hop;
+  HeapAccum<VectorSeed>(top_k + max_neighbors, hop ASC, score DESC, node_id ASC) @@ranked;
+  SumAccum<INT> @@expanded_count;
+
+  INT cur_hop = 1;
+
+  // 1. Seed vertices via TigerVector HNSW index restricted to namespace.
+  // TigerVector 4.x native syntax when the embedding attribute is enabled:
+  //   Seeds = vectorSearch({TMNode.embedding}, query_vec, top_k);
+  AllNodes = {TMNode.*};
+  Seeds = SELECT v FROM AllNodes:v
+          WHERE v.ns == ns_val
+          POST-ACCUM
+            v.@sim_score += 1.0 - vectorDistance(v.embedding, query_vec, "COSINE")
+          ORDER BY v.@sim_score DESC
+          LIMIT top_k;
+
+  Seeds = SELECT v FROM Seeds:v
+          ACCUM
+            v.@visited += TRUE,
+            v.@hop += 0,
+            @@ranked += VectorSeed(v.node_id, v.label, v.@sim_score, 0, v.doc);
+
+  // 2. Hybrid graph expansion around HNSW seeds for relational context.
+  Frontier = Seeds;
+  WHILE Frontier.size() > 0 AND cur_hop <= expand_depth AND @@expanded_count < max_neighbors DO
+    Next = SELECT t FROM Frontier:s -(TMEdge>:e)- TMNode:t
+           WHERE e.ns == ns_val
+             AND t.ns == ns_val
+             AND t.@visited == FALSE
+             AND (NOT current_only OR e.is_current == TRUE)
+             AND (edge_types.size() == 0 OR edge_types.contains(e.edge_type))
+           ACCUM
+             IF @@expanded_count < max_neighbors THEN
+               t.@visited += TRUE,
+               t.@hop += cur_hop,
+               t.@sim_score += s.@sim_score * 0.5,
+               @@expanded_count += 1,
+               @@ranked += VectorSeed(t.node_id, t.label, t.@sim_score, cur_hop, t.doc)
+             END;
+    Frontier = Next;
+    cur_hop = cur_hop + 1;
+  END;
+
+  PRINT @@ranked AS seeds, Seeds.size() AS seed_count, @@expanded_count AS expanded_count;
+}

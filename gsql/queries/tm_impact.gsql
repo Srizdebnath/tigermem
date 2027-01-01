@@ -1,0 +1,121 @@
+// TigerMem Phase 7 — Multi-hop upstream/downstream code impact traversal over TMNode/TMEdge.
+// Designed for TigerGraph Savanna MPP execution with automatic SDK fallback if not installed.
+// Note: upstream / both directions traverse reverse TMEdge edges (requires REVERSE_EDGE on TMEdge
+// in gsql/schema.gsql, or GSQL 4.x incoming edge syntax -(reverse_TMEdge:e)-).
+
+USE GRAPH @GRAPH_NAME@
+
+CREATE OR REPLACE DISTRIBUTED QUERY tm_impact(
+  STRING ns_val,
+  STRING root_id,
+  STRING direction = "downstream",
+  INT max_depth = 4,
+  INT max_nodes = 500,
+  BOOL current_only = TRUE,
+  SET<STRING> edge_types = ()
+) FOR GRAPH @GRAPH_NAME@ {
+  TYPEDEF TUPLE<STRING node_id, STRING label, INT depth, STRING via_edge_type, STRING via_from, STRING doc> ImpactNode;
+
+  OrAccum @visited;
+  MinAccum<INT> @depth;
+  SumAccum<INT> @@collected;
+  ListAccum<ImpactNode> @@results;
+  SetAccum<STRING> @@edge_filter;
+
+  INT cur_depth = 1;
+
+  IF edge_types.size() > 0 THEN
+    @@edge_filter = edge_types;
+  ELSE
+    @@edge_filter += "CALLS";
+    @@edge_filter += "IMPORTS";
+    @@edge_filter += "CONSTRUCTS";
+    @@edge_filter += "REFERENCES";
+    @@edge_filter += "EXTENDS";
+    @@edge_filter += "IMPLEMENTS";
+    @@edge_filter += "EXPOSES";
+    @@edge_filter += "TESTS";
+  END;
+
+  // Locate root node inside namespace.
+  AllNodes = {TMNode.*};
+  Frontier = SELECT v FROM AllNodes:v
+             WHERE v.ns == ns_val AND v.node_id == root_id
+             ACCUM
+               v.@visited += TRUE,
+               v.@depth += 0;
+
+  IF Frontier.size() == 0 THEN
+    PRINT @@results AS impacted, 0 AS visited_count, root_id AS root_id, direction AS direction;
+    RETURN;
+  END;
+
+  WHILE Frontier.size() > 0 AND cur_depth <= max_depth AND @@collected < max_nodes DO
+    IF direction == "upstream" THEN
+      // Follow incoming edges (who calls / imports / depends on Frontier).
+      Next = SELECT t FROM Frontier:s -(<TMEdge:e)- TMNode:t
+             WHERE e.ns == ns_val
+               AND t.ns == ns_val
+               AND t.@visited == FALSE
+               AND (NOT current_only OR e.is_current == TRUE)
+               AND @@edge_filter.contains(e.edge_type)
+             ACCUM
+               IF @@collected < max_nodes THEN
+                 t.@visited += TRUE,
+                 t.@depth += cur_depth,
+                 @@collected += 1,
+                 @@results += ImpactNode(t.node_id, t.label, cur_depth, e.edge_type, s.node_id, t.doc)
+               END;
+      Frontier = Next;
+    ELSE IF direction == "both" THEN
+      // Bidirectional traversal across matching edges.
+      NextOut = SELECT t FROM Frontier:s -(TMEdge>:e)- TMNode:t
+                WHERE e.ns == ns_val
+                  AND t.ns == ns_val
+                  AND t.@visited == FALSE
+                  AND (NOT current_only OR e.is_current == TRUE)
+                  AND @@edge_filter.contains(e.edge_type)
+                ACCUM
+                  IF @@collected < max_nodes THEN
+                    t.@visited += TRUE,
+                    t.@depth += cur_depth,
+                    @@collected += 1,
+                    @@results += ImpactNode(t.node_id, t.label, cur_depth, e.edge_type, s.node_id, t.doc)
+                  END;
+      NextIn = SELECT t FROM Frontier:s -(<TMEdge:e)- TMNode:t
+               WHERE e.ns == ns_val
+                 AND t.ns == ns_val
+                 AND t.@visited == FALSE
+                 AND (NOT current_only OR e.is_current == TRUE)
+                 AND @@edge_filter.contains(e.edge_type)
+               ACCUM
+                 IF @@collected < max_nodes THEN
+                   t.@visited += TRUE,
+                   t.@depth += cur_depth,
+                   @@collected += 1,
+                   @@results += ImpactNode(t.node_id, t.label, cur_depth, e.edge_type, s.node_id, t.doc)
+                 END;
+      Frontier = NextOut UNION NextIn;
+    ELSE
+      // Default: downstream traversal (what Frontier calls / imports / depends on).
+      Next = SELECT t FROM Frontier:s -(TMEdge>:e)- TMNode:t
+             WHERE e.ns == ns_val
+               AND t.ns == ns_val
+               AND t.@visited == FALSE
+               AND (NOT current_only OR e.is_current == TRUE)
+               AND @@edge_filter.contains(e.edge_type)
+             ACCUM
+               IF @@collected < max_nodes THEN
+                 t.@visited += TRUE,
+                 t.@depth += cur_depth,
+                 @@collected += 1,
+                 @@results += ImpactNode(t.node_id, t.label, cur_depth, e.edge_type, s.node_id, t.doc)
+               END;
+      Frontier = Next;
+    END;
+
+    cur_depth = cur_depth + 1;
+  END;
+
+  PRINT @@results AS impacted, @@collected AS visited_count, root_id AS root_id, direction AS direction;
+}
