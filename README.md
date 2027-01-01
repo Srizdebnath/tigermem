@@ -1,4 +1,8 @@
-# TigerMem
+<p align="center">
+  <img src="docs/images/tigermem-logo.jpg" alt="TigerMem Logo" width="480" />
+</p>
+
+<h1 align="center">TigerMem</h1>
 
 **TigerMem** is an open-source, TigerGraph-native **temporal context and knowledge graph framework** for AI agents and applications. It turns unstructured text, documentation, and source code into a versioned, source-backed context graph that can be queried through Python, TypeScript, CLI, and MCP.
 
