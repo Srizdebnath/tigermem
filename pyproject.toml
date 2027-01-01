@@ -1,0 +1,110 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tigermem"
+version = "0.1.0"
+description = "TigerGraph-native temporal context and knowledge graph framework for AI agents"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [
+    { name = "TigerMem Contributors" },
+]
+keywords = ["tigergraph", "knowledge-graph", "context-graph", "memory", "agents", "mcp", "bitemporal"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "pydantic>=2.11",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+tigergraph = [
+    "pyTigerGraph>=1.8",
+]
+llm = [
+    "instructor>=1.7",
+    "litellm>=1.55",
+]
+tokenizer = [
+    "tiktoken>=0.8",
+]
+ner = [
+    "spacy>=3.7",
+]
+mcp = [
+    "mcp>=1.2",
+]
+code = [
+    "tree-sitter>=0.23",
+    "tree-sitter-language-pack>=0.2",
+]
+otel = [
+    "opentelemetry-api>=1.27",
+    "opentelemetry-sdk>=1.27",
+]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "pyright>=1.1.390",
+    "build>=1.2",
+]
+all = [
+    "tigermem[tigergraph,llm,tokenizer,ner,mcp,code,otel]",
+]
+
+[project.scripts]
+tigermem = "tigermem.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Srizdebnath/tigermem"
+Repository = "https://github.com/Srizdebnath/tigermem"
+Issues = "https://github.com/Srizdebnath/tigermem/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tigermem"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/gsql",
+    "/README.md",
+    "/LICENSE",
+    "/CHANGELOG.md",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pyright]
+pythonVersion = "3.10"
+include = ["src"]
+typeCheckingMode = "standard"
+reportMissingImports = true
+reportMissingTypeStubs = false
