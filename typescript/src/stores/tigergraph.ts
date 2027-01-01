@@ -121,6 +121,37 @@ function extractValue<T>(resp: Record<string, unknown>, key: string, fallback: T
   return fallback;
 }
 
+const TIGERVECTOR_MARKERS = [
+  "tm_vector_search",
+  "vectordistance",
+  "vectorsearch",
+  "embedding",
+  "unknown attribute",
+  "attribute does not exist",
+  "not installed",
+];
+
+function validateVector(vec: readonly number[], field = "embedding"): number[] {
+  if (!Array.isArray(vec) || vec.length === 0) {
+    throw new StoreError(`${field} must be a non-empty array of numbers.`, { code: "invalid_input" });
+  }
+  return vec.map((x) => Number(x));
+}
+
+function isTigerVectorConfigError(err: StoreError): boolean {
+  if (err.code === "database_not_found") return true;
+  const msg = err.message.toLowerCase();
+  return TIGERVECTOR_MARKERS.some((m) => msg.includes(m));
+}
+
+export interface VectorSearchResult {
+  node_id: string;
+  label: string;
+  score: number;
+  hop: number;
+  properties: DocObject;
+}
+
 export class TigerGraphStore {
   readonly AUTO_COMMIT = true;
   private readonly http: TigerGraphHTTPClient;
@@ -615,5 +646,129 @@ export class TigerGraphStore {
       return [results as DocObject].slice(0, maxRows);
     }
     return [];
+  }
+
+  /**
+   * Batch-sync node embeddings to TigerVector via RESTPP vertex upsert.
+   *
+   * Raises coded `StoreError` (`tigervector_not_configured`) if the graph schema
+   * does not have the opt-in embedding attribute configured.
+   */
+  async upsertEmbeddings(
+    ns: string,
+    embeddings:
+      | Record<string, readonly number[]>
+      | Array<{ id: string; label?: string; embedding: readonly number[] }>
+      | Array<[string, readonly number[]]>,
+    opts: { label?: string; embeddingAttr?: string } = {},
+  ): Promise<number> {
+    this.ensureOpen();
+    const attr = (opts.embeddingAttr ?? "embedding").trim();
+    if (!attr) {
+      throw new StoreError("embeddingAttr must be a non-empty attribute name.", { code: "invalid_input" });
+    }
+    const defaultLabel = opts.label ?? "Entity";
+    const items: Array<[string, string, number[]]> = [];
+
+    if (Array.isArray(embeddings)) {
+      for (const entry of embeddings) {
+        if (Array.isArray(entry)) {
+          items.push([defaultLabel, String(entry[0]), validateVector(entry[1])]);
+        } else {
+          items.push([String(entry.label ?? defaultLabel), String(entry.id), validateVector(entry.embedding)]);
+        }
+      }
+    } else {
+      for (const [nodeId, vec] of Object.entries(embeddings)) {
+        items.push([defaultLabel, nodeId, validateVector(vec)]);
+      }
+    }
+    if (items.length === 0) return 0;
+
+    const expectedDim = items[0][2].length;
+    for (const [, nodeId, vec] of items) {
+      if (vec.length !== expectedDim) {
+        throw new StoreError(
+          `Embedding dimension mismatch for '${nodeId}': expected ${expectedDim}, got ${vec.length}.`,
+          { code: "invalid_input" },
+        );
+      }
+    }
+
+    for (let i = 0; i < items.length; i += this.batchSize) {
+      const vertices: Record<string, Record<string, { value: number[] }>> = {};
+      for (const [itemLabel, nodeId, vec] of items.slice(i, i + this.batchSize)) {
+        const pk = nodePk(ns, itemLabel, nodeId);
+        vertices[pk] = { [attr]: { value: vec } };
+      }
+      try {
+        await this.http.upsertGraph({ vertices: { TMNode: vertices } }, true, "all");
+      } catch (err) {
+        if (err instanceof StoreError && isTigerVectorConfigError(err)) {
+          throw new StoreError(
+            `TigerVector embedding attribute '${attr}' is not configured on TMNode.`,
+            {
+              code: "tigervector_not_configured",
+              hint: `Run ALTER GRAPH to add EMBEDDING ${attr} (DIMENSION=..., INDEX_TYPE="HNSW", METRIC="COSINE") to TMNode.`,
+            },
+          );
+        }
+        throw err;
+      }
+    }
+    return items.length;
+  }
+
+  /**
+   * Run TigerVector HNSW hybrid seeding via installed `tm_vector_search` GSQL query.
+   *
+   * Raises coded `StoreError` (`tigervector_not_configured`) if the query or
+   * embedding attribute is not installed on the target graph.
+   */
+  async vectorSearch(
+    ns: string,
+    queryVec: readonly number[],
+    opts: {
+      topK?: number;
+      expandDepth?: number;
+      maxNeighbors?: number;
+      currentOnly?: boolean;
+      edgeTypes?: string[];
+    } = {},
+  ): Promise<VectorSearchResult[]> {
+    this.ensureOpen();
+    const vec = validateVector(queryVec, "queryVec");
+    const params: Record<string, unknown> = {
+      ns_val: ns,
+      query_vec: vec,
+      top_k: Math.max(1, opts.topK ?? 20),
+      expand_depth: Math.max(0, opts.expandDepth ?? 1),
+      max_neighbors: Math.max(0, opts.maxNeighbors ?? 100),
+      current_only: opts.currentOnly ?? true,
+      edge_types: opts.edgeTypes ?? [],
+    };
+    let resp: Record<string, unknown>;
+    try {
+      resp = await this.http.runQuery("tm_vector_search", params);
+    } catch (err) {
+      if (err instanceof StoreError && isTigerVectorConfigError(err)) {
+        throw new StoreError("TigerVector query 'tm_vector_search' is not configured on the target graph.", {
+          code: "tigervector_not_configured",
+          hint: "ALTER GRAPH to add the EMBEDDING attribute on TMNode and install gsql/queries/tm_vector_search.gsql.",
+        });
+      }
+      throw err;
+    }
+    const rawSeeds = extractList(resp, "seeds");
+    return rawSeeds.map((entry) => {
+      const nodeId = String(entry.node_id ?? "");
+      return {
+        node_id: nodeId,
+        label: String(entry.label ?? ""),
+        score: Number(entry.score ?? 0),
+        hop: Number(entry.hop ?? 0),
+        properties: decodeDoc(entry.doc, `TMNode(${nodeId})`),
+      };
+    });
   }
 }

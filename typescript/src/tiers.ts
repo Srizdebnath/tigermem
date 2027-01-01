@@ -6,7 +6,7 @@ export type Level = (typeof LEVELS)[number];
 export const EXTRACTION_TIERS = ["off", "regex", "spacy", "llm"] as const;
 export type ExtractionTier = (typeof EXTRACTION_TIERS)[number];
 
-export const SEED_TIERS = ["bm25", "synonyms", "embeddings"] as const;
+export const SEED_TIERS = ["bm25", "synonyms", "embeddings", "tigervector"] as const;
 export type SeedTier = (typeof SEED_TIERS)[number];
 
 export const RERANK_TIERS = ["off", "lexical", "embeddings"] as const;
@@ -72,7 +72,7 @@ export const CEILINGS: Readonly<Record<Level, Readonly<Record<Capability, string
     extraction: "llm",
     resolution: "llm",
     contradiction: "llm",
-    seeds: "embeddings",
+    seeds: "tigervector",
     traversal: "ppr",
     rerank: "embeddings",
   },

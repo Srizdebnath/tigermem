@@ -8,9 +8,11 @@
  * - Strict workspace path containment (rejects `..`, absolute escapes, NUL bytes, external symlinks)
  */
 
-import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { contentHash as blake2b96Hex } from "./ids.ts";
+
+const textEncoder = new TextEncoder();
 
 export const DEFAULT_GLOBS: readonly string[] = ["**/*.md", "**/*.txt"];
 export const DEFAULT_EXCLUDES: readonly string[] = [
@@ -99,7 +101,7 @@ export function normalizeText(text: string): string {
 
 export function contentHash(text: string): string {
   const normalized = normalizeText(text);
-  return createHash("blake2b512").update(normalized, "utf8").digest("hex").slice(0, 24);
+  return blake2b96Hex(textEncoder.encode(normalized));
 }
 
 function toPosix(rel: string): string {

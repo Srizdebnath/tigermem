@@ -21,7 +21,7 @@ __all__ = [
 
 Level = Literal["light", "balanced", "max"]
 ExtractionTier = Literal["off", "regex", "spacy", "llm"]
-SeedTier = Literal["bm25", "synonyms", "embeddings"]
+SeedTier = Literal["bm25", "synonyms", "embeddings", "tigervector"]
 RerankTier = Literal["off", "lexical", "embeddings"]
 Capability = Literal["extraction", "resolution", "contradiction", "seeds", "traversal", "rerank"]
 

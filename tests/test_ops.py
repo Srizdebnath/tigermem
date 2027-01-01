@@ -99,17 +99,12 @@ class InMemoryGraphStore:
         )
 
     async def get_current_edge(
-        self, ns: str, from_label: str, edge_type: str, to_label: str, edge_id: str
+        self, ns: str, edge_id: str, *extra: Any
     ) -> dict[str, Any] | None:
+        if extra:
+            edge_id = extra[-1]
         for e in reversed(self._edges):
-            if (
-                e["ns"] == ns
-                and e["from_label"] == from_label
-                and e["type"] == edge_type
-                and e["to_label"] == to_label
-                and e["edge_id"] == edge_id
-                and e["is_current"]
-            ):
+            if e["ns"] == ns and e["edge_id"] == edge_id and e["is_current"]:
                 return {**e, "props": dict(e["props"])}
         return None
 
@@ -125,21 +120,11 @@ class InMemoryGraphStore:
     async def update_current_edge(
         self,
         ns: str,
-        from_label: str,
-        edge_type: str,
-        to_label: str,
         edge_id: str,
         props: dict[str, Any],
     ) -> None:
         for e in reversed(self._edges):
-            if (
-                e["ns"] == ns
-                and e["from_label"] == from_label
-                and e["type"] == edge_type
-                and e["to_label"] == to_label
-                and e["edge_id"] == edge_id
-                and e["is_current"]
-            ):
+            if e["ns"] == ns and e["edge_id"] == edge_id and e["is_current"]:
                 e["props"] = dict(props)
                 if "is_current" in props:
                     e["is_current"] = bool(props["is_current"])
@@ -148,9 +133,6 @@ class InMemoryGraphStore:
     async def delete_edges(
         self,
         ns: str,
-        from_label: str,
-        edge_type: str,
-        to_label: str,
         edge_id: str,
         revisions: list[int] | None = None,
     ) -> None:
@@ -160,9 +142,6 @@ class InMemoryGraphStore:
             for e in self._edges
             if not (
                 e["ns"] == ns
-                and e["from_label"] == from_label
-                and e["type"] == edge_type
-                and e["to_label"] == to_label
                 and e["edge_id"] == edge_id
                 and (rev_set is None or e["revision"] in rev_set)
             )

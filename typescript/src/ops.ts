@@ -160,7 +160,13 @@ function splitEntityId(entityId: string): [string, string] {
 }
 
 function edgeToRelation(row: Rec): Rec {
-	const props = (typeof row.props === "object" && row.props !== null ? row.props : row) as Rec;
+	const props = (
+		typeof row.props === "object" && row.props !== null
+			? row.props
+			: typeof row.properties === "object" && row.properties !== null
+				? row.properties
+				: row
+	) as Rec;
 	return {
 		id: String(row.edge_id ?? row.id ?? props.id ?? ""),
 		from_entity: String(row.from_id ?? props.from_entity ?? ""),
@@ -181,7 +187,13 @@ function edgeToRelation(row: Rec): Rec {
 }
 
 function edgeToPreferenceVersion(row: Rec): Rec {
-	const props = (typeof row.props === "object" && row.props !== null ? row.props : row) as Rec;
+	const props = (
+		typeof row.props === "object" && row.props !== null
+			? row.props
+			: typeof row.properties === "object" && row.properties !== null
+				? row.properties
+				: row
+	) as Rec;
 	return {
 		id: String(row.edge_id ?? row.id ?? props.id ?? ""),
 		subject_entity: String(row.from_id ?? props.subject_entity ?? ""),
@@ -215,9 +227,17 @@ export class GraphOps {
 		const results: Rec[] = [];
 		let idGt: string | undefined;
 		while (true) {
-			const batch = await this.store.matchNodes(ns, label, { idGt, limit: pageSize });
+			const batch = await this.store.matchNodes(ns, { label, idGt, limit: pageSize });
 			if (batch.length === 0) break;
-			for (const row of batch) results.push({ ...(row as Rec) });
+			for (const row of batch) {
+				const item: Rec = { ...(row as Rec) };
+				if (typeof item.properties === "object" && item.properties !== null && !Array.isArray(item.properties)) {
+					for (const [k, v] of Object.entries(item.properties as Rec)) {
+						if (!(k in item)) item[k] = v;
+					}
+				}
+				results.push(item);
+			}
 			if (batch.length < pageSize) break;
 			const lastId = batch[batch.length - 1]?.id;
 			if (typeof lastId !== "string" || lastId === idGt) break;
@@ -253,7 +273,15 @@ export class GraphOps {
 				limit: pageSize,
 			});
 			if (batch.length === 0) break;
-			for (const row of batch) results.push({ ...(row as Rec) });
+			for (const row of batch) {
+				const item: Rec = { ...(row as Rec) };
+				if (typeof item.properties === "object" && item.properties !== null && !Array.isArray(item.properties)) {
+					for (const [k, v] of Object.entries(item.properties as Rec)) {
+						if (!(k in item)) item[k] = v;
+					}
+				}
+				results.push(item);
+			}
 			if (batch.length < pageSize) break;
 			skip += batch.length;
 		}
@@ -596,13 +624,7 @@ export class GraphOps {
 			: [];
 
 		const rid = makeRelationId(fromId, normRel, toId);
-		const current = (await this.store.getCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			normRel,
-			LABEL_ENTITY,
-			rid,
-		)) as Rec | null;
+		const current = (await this.store.getCurrentEdge(ns, rid)) as Rec | null;
 		const newProps = { ...(opts.properties ?? {}) };
 		const newEv = [...(opts.evidence ?? [])];
 		const evTime = opts.event_time ?? null;
@@ -638,14 +660,7 @@ export class GraphOps {
 				valid_to: currRel.valid_to ?? evTime ?? ts,
 				invalidated_by: `${rid}#r${nextRev}`,
 			};
-			await this.store.updateCurrentEdge(
-				ns,
-				LABEL_ENTITY,
-				normRel,
-				LABEL_ENTITY,
-				rid,
-				retiredProps,
-			);
+			await this.store.updateCurrentEdge(ns, rid, retiredProps);
 			created = false;
 		}
 
@@ -785,27 +800,14 @@ export class GraphOps {
 		}
 		const ts = opts.now ?? utcNow();
 		const nextRev = Number(curr.revision) + 1;
-		const rawCurr = (await this.store.getCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			relType,
-			LABEL_ENTITY,
-			relationId,
-		)) as Rec | null;
+		const rawCurr = (await this.store.getCurrentEdge(ns, relationId)) as Rec | null;
 		if (rawCurr) {
-			await this.store.updateCurrentEdge(
-				ns,
-				LABEL_ENTITY,
-				relType,
-				LABEL_ENTITY,
-				relationId,
-				{
-					...((rawCurr.props as Rec) ?? {}),
-					is_current: false,
-					valid_to: curr.valid_to ?? opts.event_time ?? ts,
-					invalidated_by: `${relationId}#r${nextRev}`,
-				},
-			);
+			await this.store.updateCurrentEdge(ns, relationId, {
+				...((rawCurr.props ?? rawCurr.properties ?? {}) as Rec),
+				is_current: false,
+				valid_to: curr.valid_to ?? opts.event_time ?? ts,
+				invalidated_by: `${relationId}#r${nextRev}`,
+			});
 		}
 		const newDoc: Rec = {
 			...curr,
@@ -861,14 +863,7 @@ export class GraphOps {
 			valid_to: opts.valid_to !== undefined ? opts.valid_to : curr.valid_to,
 			corrections: [...((curr.corrections as Rec[]) ?? []), correction],
 		};
-		await this.store.updateCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			String(curr.type),
-			LABEL_ENTITY,
-			relationId,
-			updated,
-		);
+		await this.store.updateCurrentEdge(ns, relationId, updated);
 		return updated;
 	}
 
@@ -891,14 +886,7 @@ export class GraphOps {
 			valid_to: opts.at ?? utcNow(),
 			invalidated_by: opts.actor ?? opts.reason ?? "ended",
 		};
-		await this.store.updateCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			String(curr.type),
-			LABEL_ENTITY,
-			relationId,
-			ended,
-		);
+		await this.store.updateCurrentEdge(ns, relationId, ended);
 		return ended;
 	}
 
@@ -912,14 +900,7 @@ export class GraphOps {
 			? null
 			: { by: opts.by ?? null, note: opts.note ?? null, at: opts.now ?? utcNow() };
 		const updated = { ...curr, certified: cert };
-		await this.store.updateCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			String(curr.type),
-			LABEL_ENTITY,
-			relationId,
-			updated,
-		);
+		await this.store.updateCurrentEdge(ns, relationId, updated);
 		return updated;
 	}
 
@@ -929,7 +910,7 @@ export class GraphOps {
 		const first = versions[0] as Rec;
 		const relType = String(first.type ?? first.edge_type ?? "");
 		const revs = versions.map((v) => Number((v as Rec).revision ?? 1));
-		await this.store.deleteEdges(ns, LABEL_ENTITY, relType, LABEL_ENTITY, relationId, revs);
+		await this.store.deleteEdges(ns, relationId, revs);
 		return { deleted: true, id: relationId, deleted_versions: revs.length };
 	}
 
@@ -972,30 +953,17 @@ export class GraphOps {
 			await this.upsertEntity(ns, st, sn, { placeholder: true, now: ts });
 		}
 		const pid = makePreferenceId(subjectEntity, stance, key, valueEntity);
-		const existingEdge = (await this.store.getCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			EDGE_PREFERENCE,
-			LABEL_PREFERENCE,
-			pid,
-		)) as Rec | null;
+		const existingEdge = (await this.store.getCurrentEdge(ns, pid)) as Rec | null;
 		let nextRev = 1;
 		if (existingEdge) {
 			const curr = edgeToPreferenceVersion(existingEdge);
 			nextRev = Number(curr.revision) + 1;
-			await this.store.updateCurrentEdge(
-				ns,
-				LABEL_ENTITY,
-				EDGE_PREFERENCE,
-				LABEL_PREFERENCE,
-				pid,
-				{
-					...((existingEdge.props as Rec) ?? {}),
-					is_current: false,
-					valid_to: opts.event_time ?? ts,
-					invalidated_by: `${pid}#r${nextRev}`,
-				},
-			);
+			await this.store.updateCurrentEdge(ns, pid, {
+				...((existingEdge.props ?? existingEdge.properties ?? {}) as Rec),
+				is_current: false,
+				valid_to: opts.event_time ?? ts,
+				invalidated_by: `${pid}#r${nextRev}`,
+			});
 		}
 		const doc: Rec = {
 			id: pid,
@@ -1090,27 +1058,14 @@ export class GraphOps {
 		}
 		const ts = opts.now ?? utcNow();
 		const nextRev = Number(curr.revision ?? 1) + 1;
-		const rawCurr = (await this.store.getCurrentEdge(
-			ns,
-			LABEL_ENTITY,
-			EDGE_PREFERENCE,
-			LABEL_PREFERENCE,
-			preferenceId,
-		)) as Rec | null;
+		const rawCurr = (await this.store.getCurrentEdge(ns, preferenceId)) as Rec | null;
 		if (rawCurr) {
-			await this.store.updateCurrentEdge(
-				ns,
-				LABEL_ENTITY,
-				EDGE_PREFERENCE,
-				LABEL_PREFERENCE,
-				preferenceId,
-				{
-					...((rawCurr.props as Rec) ?? {}),
-					is_current: false,
-					valid_to: opts.event_time ?? ts,
-					invalidated_by: `${preferenceId}#r${nextRev}`,
-				},
-			);
+			await this.store.updateCurrentEdge(ns, preferenceId, {
+				...((rawCurr.props ?? rawCurr.properties ?? {}) as Rec),
+				is_current: false,
+				valid_to: opts.event_time ?? ts,
+				invalidated_by: `${preferenceId}#r${nextRev}`,
+			});
 		}
 		const updated: Rec = {
 			...curr,
@@ -1148,9 +1103,6 @@ export class GraphOps {
 		if (versions.length > 0) {
 			await this.store.deleteEdges(
 				ns,
-				LABEL_ENTITY,
-				EDGE_PREFERENCE,
-				LABEL_PREFERENCE,
 				preferenceId,
 				versions.map((v) => Number((v as Rec).revision ?? 1)),
 			);

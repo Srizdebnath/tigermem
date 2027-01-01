@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Iterable
+from typing import Any, AsyncIterator, Iterable, Mapping, Sequence
 
 from tigermem.stores._docrows import (
     StoreError,
@@ -30,6 +30,37 @@ from tigermem.stores._docrows import (
 from tigermem.stores._tg_http import TigerGraphHTTPClient, TigerGraphHTTPConfig
 
 _DEFAULT_BATCH_SIZE = 500
+_TIGERVECTOR_MARKERS = (
+    "tm_vector_search",
+    "vectordistance",
+    "vectorsearch",
+    "embedding",
+    "unknown attribute",
+    "attribute does not exist",
+    "not installed",
+)
+
+
+def _validate_vector(vec: Sequence[float], *, field: str = "embedding") -> list[float]:
+    if not isinstance(vec, Sequence) or isinstance(vec, (str, bytes)):
+        raise StoreError(
+            f"{field} must be a non-empty sequence of numbers.",
+            code="invalid_input",
+        )
+    out = [float(x) for x in vec]
+    if not out:
+        raise StoreError(
+            f"{field} must not be empty.",
+            code="invalid_input",
+        )
+    return out
+
+
+def _is_tigervector_config_error(exc: StoreError) -> bool:
+    if exc.code == "database_not_found":
+        return True
+    msg = str(exc).lower()
+    return any(marker in msg for marker in _TIGERVECTOR_MARKERS)
 
 
 def _tg_vertex_payload(
@@ -708,10 +739,138 @@ class TigerGraphStore:
             timeout=timeout,
         )
         results = resp.get("results")
-        if isinstance(results, list):
-            rows = [r if isinstance(r, dict) else {"value": r} for r in results]
-        elif isinstance(results, dict):
-            rows = [results]
-        else:
-            rows = []
+        rows = [r if isinstance(r, dict) else {"value": r} for r in results] if isinstance(results, list) else ([results] if isinstance(results, dict) else [])
         return rows[: max(0, int(max_rows))]
+
+    # ------------------------------------------------------------------
+    # Optional TigerVector HNSW integration (046.2 / 046.3)
+    # ------------------------------------------------------------------
+
+    async def upsert_embeddings(
+        self,
+        ns: str,
+        embeddings: Mapping[str, Sequence[float]] | Iterable[tuple[str, Sequence[float]]] | Iterable[dict[str, Any]],
+        *,
+        label: str = "Entity",
+        embedding_attr: str = "embedding",
+    ) -> int:
+        """Batch-sync node embeddings to TigerVector via RESTPP vertex upsert.
+
+        Raises coded ``StoreError`` (``tigervector_not_configured``) if the graph
+        schema does not have the opt-in embedding attribute configured.
+        """
+        self._ensure_open()
+        attr = (embedding_attr or "").strip()
+        if not attr:
+            raise StoreError("embedding_attr must be a non-empty attribute name.", code="invalid_input")
+
+        items: list[tuple[str, str, list[float]]] = []
+        if isinstance(embeddings, Mapping):
+            for node_id, vec in embeddings.items():
+                items.append((label, str(node_id), _validate_vector(vec)))
+        else:
+            for entry in embeddings:
+                if isinstance(entry, dict):
+                    item_label = str(entry.get("label") or label)
+                    item_id = str(entry["id"])
+                    vec = _validate_vector(entry["embedding"])
+                    items.append((item_label, item_id, vec))
+                elif isinstance(entry, tuple) and len(entry) == 2:
+                    items.append((label, str(entry[0]), _validate_vector(entry[1])))
+                else:
+                    raise StoreError(
+                        "Each embedding entry must be a (node_id, vector) tuple or dict with 'id' and 'embedding'.",
+                        code="invalid_input",
+                    )
+
+        if not items:
+            return 0
+
+        expected_dim = len(items[0][2])
+        for _, node_id, vec in items:
+            if len(vec) != expected_dim:
+                raise StoreError(
+                    f"Embedding dimension mismatch for {node_id!r}: expected {expected_dim}, got {len(vec)}.",
+                    code="invalid_input",
+                )
+
+        for chunk in _chunked(items, self._batch_size):
+            vertices = {
+                node_pk(ns, item_label, node_id): {attr: {"value": vec}}
+                for item_label, node_id, vec in chunk
+            }
+            try:
+                await asyncio.to_thread(
+                    self._http.upsert_graph,
+                    {"vertices": {"TMNode": vertices}},
+                    atomic=True,
+                    ack="all",
+                )
+            except StoreError as exc:
+                if _is_tigervector_config_error(exc):
+                    raise StoreError(
+                        f"TigerVector embedding attribute {attr!r} is not configured on TMNode.",
+                        code="tigervector_not_configured",
+                        hint=(
+                            f'Run ALTER GRAPH to add EMBEDDING {attr} '
+                            '(DIMENSION=..., INDEX_TYPE="HNSW", METRIC="COSINE") to TMNode.'
+                        ),
+                    ) from None
+                raise
+        return len(items)
+
+    async def vector_search(
+        self,
+        ns: str,
+        query_vec: Sequence[float],
+        *,
+        top_k: int = 20,
+        expand_depth: int = 1,
+        max_neighbors: int = 100,
+        current_only: bool = True,
+        edge_types: Sequence[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Run TigerVector HNSW hybrid seeding via installed ``tm_vector_search`` GSQL query.
+
+        Raises coded ``StoreError`` (``tigervector_not_configured``) if the query
+        or embedding attribute is not installed on the target graph.
+        """
+        self._ensure_open()
+        vec = _validate_vector(query_vec, field="query_vec")
+        params: dict[str, Any] = {
+            "ns_val": ns,
+            "query_vec": vec,
+            "top_k": max(1, int(top_k)),
+            "expand_depth": max(0, int(expand_depth)),
+            "max_neighbors": max(0, int(max_neighbors)),
+            "current_only": bool(current_only),
+            "edge_types": list(edge_types) if edge_types else [],
+        }
+        try:
+            resp = await asyncio.to_thread(self._http.run_query, "tm_vector_search", params)
+        except StoreError as exc:
+            if _is_tigervector_config_error(exc):
+                raise StoreError(
+                    "TigerVector query 'tm_vector_search' is not configured on the target graph.",
+                    code="tigervector_not_configured",
+                    hint=(
+                        "ALTER GRAPH to add the EMBEDDING attribute on TMNode and "
+                        "install gsql/queries/tm_vector_search.gsql."
+                    ),
+                ) from None
+            raise
+
+        raw_seeds = _extract_result_list(resp, "seeds")
+        out: list[dict[str, Any]] = []
+        for entry in raw_seeds:
+            node_id = str(entry.get("node_id") or "")
+            out.append(
+                {
+                    "node_id": node_id,
+                    "label": str(entry.get("label") or ""),
+                    "score": float(entry.get("score") or 0.0),
+                    "hop": int(entry.get("hop") or 0),
+                    "properties": decode_doc(entry.get("doc"), context=f"TMNode({node_id})"),
+                }
+            )
+        return out
