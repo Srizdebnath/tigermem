@@ -12,32 +12,32 @@ Progress legend: `[ ]` todo · `[-]` in progress · `[x]` done
   - [x] 001.1 Verify TigerGraph 4.x / Savanna Cloud architecture constraints
   - [x] 001.2 Lock schema strategy (`TMNode`/`TMEdge` generic graph + optional typed exporter)
   - [x] 001.3 Create public GitHub repo `Srizdebnath/tigermem` and push baseline
-- [ ] **002.** Create root repository scaffolding
-  - [ ] 002.1 Add `LICENSE` (Apache-2.0)
-  - [ ] 002.2 Add `.gitignore` covering Python, Node, caches, `.env`, local SQLite files
-  - [ ] 002.3 Add `README.md` with vision, quickstart, architecture diagram, and Savanna setup
-  - [ ] 002.4 Add `Makefile` with `dev`, `test`, `test-py`, `test-ts`, `conformance`, `lint`, `build`
-  - [ ] 002.5 Add `CHANGELOG.md` and `CONTRIBUTING.md`
-- [ ] **003.** Scaffold Python package (`pyproject.toml`, `src/tigermem/`)
+- [x] **002.** Create root repository scaffolding
+  - [x] 002.1 Add `LICENSE` (Apache-2.0)
+  - [x] 002.2 Add `.gitignore` covering Python, Node, caches, `.env`, local SQLite files
+  - [x] 002.3 Add `README.md` with vision, quickstart, architecture diagram, and Savanna setup
+  - [x] 002.4 Add `Makefile` with `dev`, `test`, `test-py`, `test-ts`, `conformance`, `lint`, `build`
+  - [x] 002.5 Add `CHANGELOG.md` and `CONTRIBUTING.md`
+- [-] **003.** Scaffold Python package (`pyproject.toml`, `src/tigermem/`)
   - [ ] 003.1 Configure `hatchling` build backend, Python `>=3.10`, dynamic version
-  - [ ] 003.2 Keep core deps minimal (`pydantic>=2.11`, `httpx>=0.27`)
-  - [ ] 003.3 Define optional extras: `tigergraph`, `llm`, `tokenizer`, `ner`, `mcp`, `code`, `otel`, `dev`, `all`
+  - [x] 003.2 Keep core deps minimal (`pydantic>=2.11`, `httpx>=0.27`)
+  - [x] 003.3 Define optional extras: `tigergraph`, `llm`, `tokenizer`, `ner`, `mcp`, `code`, `otel`, `dev`, `all`
   - [ ] 003.4 Configure `ruff` (line-length 120, complexity cap 25) and `pyright` (basic mode)
-  - [ ] 003.5 Register console script entrypoint `tigermem = "tigermem.cli:main"`
-- [ ] **004.** Scaffold TypeScript package (`typescript/`)
-  - [ ] 004.1 Create `typescript/package.json` (`@tigermem/sdk`, Node `>=20`, ESM)
-  - [ ] 004.2 Create `tsconfig.json` (strict mode, declaration emit)
-  - [ ] 004.3 Configure `biome.json` (lint + format rules mirroring Python style)
+  - [x] 003.5 Register console script entrypoint `tigermem = "tigermem.cli:main"`
+- [-] **004.** Scaffold TypeScript package (`typescript/`)
+  - [x] 004.1 Create `typescript/package.json` (`@tigermem/sdk`, Node `>=20`, ESM)
+  - [x] 004.2 Create `tsconfig.json` (strict mode, declaration emit)
+  - [x] 004.3 Configure `biome.json` (lint + format rules mirroring Python style)
   - [ ] 004.4 Configure `vitest` test runner and `tsup`/`tsc` build script
-  - [ ] 004.5 Keep runtime core deps minimal (`zod` or zero-dep validators + native `fetch`)
-- [ ] **005.** Set up GitHub Actions CI (`.github/workflows/ci.yml`)
-  - [ ] 005.1 Python lint (`ruff check`, `ruff format --check`, `pyright`)
-  - [ ] 005.2 Python unit tests on Python 3.10 & 3.12 (SQLite store)
-  - [ ] 005.3 TypeScript lint, typecheck, build, and tests on Node 20 & 22
-  - [ ] 005.4 Cross-SDK conformance test job (Python vs TypeScript byte-for-byte)
-  - [ ] 005.5 Optional Savanna Cloud integration test job (gated on repo secrets)
-- [ ] **006.** Configure environment & Savanna connection template
-  - [ ] 006.1 Create `.env.example` with `TIGERMEM_TG_HOST`, `TIGERMEM_TG_GRAPH`, `TIGERMEM_TG_TOKEN`, `TIGERMEM_TG_SECRET`, `TIGERMEM_TG_PORT`
+  - [x] 004.5 Keep runtime core deps minimal (`zod` or zero-dep validators + native `fetch`)
+- [x] **005.** Set up GitHub Actions CI (`.github/workflows/ci.yml`)
+  - [x] 005.1 Python lint (`ruff check`, `ruff format --check`, `pyright`)
+  - [x] 005.2 Python unit tests on Python 3.10 & 3.12 (SQLite store)
+  - [x] 005.3 TypeScript lint, typecheck, build, and tests on Node 20 & 22
+  - [x] 005.4 Cross-SDK conformance test job (Python vs TypeScript byte-for-byte)
+  - [x] 005.5 Optional Savanna Cloud integration test job (gated on repo secrets)
+- [-] **006.** Configure environment & Savanna connection template
+  - [x] 006.1 Create `.env.example` with `TIGERMEM_TG_HOST`, `TIGERMEM_TG_GRAPH`, `TIGERMEM_TG_TOKEN`, `TIGERMEM_TG_SECRET`, `TIGERMEM_TG_PORT`
   - [ ] 006.2 Ensure secret redaction helper prevents credentials in logs/errors/tracebacks
 
 ---
