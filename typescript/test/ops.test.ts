@@ -31,12 +31,12 @@ class InMemoryGraphStore {
 	async upsertNodes(ns: string, label: string, items: Array<[string, Rec]>): Promise<void> {
 		for (const [id, p] of items) await this.upsertNode(ns, label, id, p);
 	}
-	async matchNodes(ns: string, label: string, opts?: { idGt?: string; skip?: number; limit?: number }): Promise<Rec[]> {
-		const prefix = `${ns}\x1f${label}\x1f`;
+	async matchNodes(ns: string, opts?: { label?: string; idGt?: string; skip?: number; limit?: number }): Promise<Rec[]> {
+		const prefix = opts?.label ? `${ns}\x1f${opts.label}\x1f` : `${ns}\x1f`;
 		const rows: Rec[] = [];
 		for (const [k, v] of this.nodes.entries()) {
 			if (!k.startsWith(prefix)) continue;
-			const id = k.slice(prefix.length);
+			const id = String(v.id ?? "");
 			if (opts?.idGt && id <= opts.idGt) continue;
 			rows.push({ ...v });
 		}
@@ -86,18 +86,10 @@ class InMemoryGraphStore {
 			props: { ...props },
 		});
 	}
-	async getCurrentEdge(ns: string, fromLabel: string, edgeType: string, toLabel: string, edgeId: string): Promise<Rec | null> {
+	async getCurrentEdge(ns: string, edgeId: string): Promise<Rec | null> {
 		for (let i = this.edges.length - 1; i >= 0; i--) {
 			const e = this.edges[i];
-			if (
-				e &&
-				e.ns === ns &&
-				e.from_label === fromLabel &&
-				e.type === edgeType &&
-				e.to_label === toLabel &&
-				e.edge_id === edgeId &&
-				e.is_current
-			) {
+			if (e && e.ns === ns && e.edge_id === edgeId && e.is_current) {
 				return { ...e, props: { ...(e.props as Rec) } };
 			}
 		}
@@ -109,33 +101,22 @@ class InMemoryGraphStore {
 			.map((e) => ({ ...e, props: { ...(e.props as Rec) } }))
 			.sort((a, b) => Number(a.revision) - Number(b.revision));
 	}
-	async updateCurrentEdge(ns: string, fromLabel: string, edgeType: string, toLabel: string, edgeId: string, props: Rec): Promise<void> {
+	async updateCurrentEdge(ns: string, edgeId: string, props: Rec): Promise<void> {
 		for (let i = this.edges.length - 1; i >= 0; i--) {
 			const e = this.edges[i];
-			if (
-				e &&
-				e.ns === ns &&
-				e.from_label === fromLabel &&
-				e.type === edgeType &&
-				e.to_label === toLabel &&
-				e.edge_id === edgeId &&
-				e.is_current
-			) {
+			if (e && e.ns === ns && e.edge_id === edgeId && e.is_current) {
 				e.props = { ...props };
 				if ("is_current" in props) e.is_current = Boolean(props.is_current);
 				return;
 			}
 		}
 	}
-	async deleteEdges(ns: string, fromLabel: string, edgeType: string, toLabel: string, edgeId: string, revisions?: number[]): Promise<void> {
+	async deleteEdges(ns: string, edgeId: string, revisions?: number[]): Promise<void> {
 		const revSet = revisions ? new Set(revisions) : null;
 		this.edges = this.edges.filter(
 			(e) =>
 				!(
 					e.ns === ns &&
-					e.from_label === fromLabel &&
-					e.type === edgeType &&
-					e.to_label === toLabel &&
 					e.edge_id === edgeId &&
 					(!revSet || revSet.has(Number(e.revision)))
 				),

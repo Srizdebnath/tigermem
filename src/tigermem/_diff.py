@@ -7,7 +7,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Sequence
 
-from .retrieval import _edge_from, _edge_id, _edge_to, _edge_type, _extract_node_id, parse_timestamp_ms
+from .retrieval import (
+    _edge_from,
+    _edge_id,
+    _edge_to,
+    _edge_type,
+    _extract_node_id,
+    _load_graph_from_store,
+    parse_timestamp_ms,
+)
 
 
 @dataclass(frozen=True)
@@ -267,15 +275,10 @@ async def graph_diff(
     limit: int = 100,
 ) -> GraphDiffResult:
     """Async graph_diff() over any GraphStore implementing match_nodes/match_edges."""
-    nodes = store.match_nodes(ns, label=None)
-    if inspect.isawaitable(nodes):
-        nodes = await nodes
-    edges = store.match_edges(ns, current_only=False)
-    if inspect.isawaitable(edges):
-        edges = await edges
+    nodes, edges = await _load_graph_from_store(store, ns)
     return graph_diff_from_data(
-        list(nodes),
-        list(edges),
+        nodes,
+        edges,
         since=since,
         until=until,
         entity=entity,

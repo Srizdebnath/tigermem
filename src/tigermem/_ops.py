@@ -165,7 +165,11 @@ def _strip_edge_meta(props: Mapping[str, Any]) -> dict[str, Any]:
 
 def _edge_to_relation(row: Mapping[str, Any]) -> dict[str, Any]:
     """Hydrate a GraphPrimitives edge row into a Relation dict."""
-    props = row.get("props") if isinstance(row.get("props"), Mapping) else row
+    props = (
+        row.get("props")
+        if isinstance(row.get("props"), Mapping)
+        else (row.get("properties") if isinstance(row.get("properties"), Mapping) else row)
+    )
     edge_id = str(row.get("edge_id") or row.get("id") or props.get("id") or "")
     from_id = str(row.get("from_id") or props.get("from_entity") or "")
     to_id = str(row.get("to_id") or props.get("to_entity") or "")
@@ -192,7 +196,11 @@ def _edge_to_relation(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _edge_to_preference_version(row: Mapping[str, Any]) -> dict[str, Any]:
-    props = row.get("props") if isinstance(row.get("props"), Mapping) else row
+    props = (
+        row.get("props")
+        if isinstance(row.get("props"), Mapping)
+        else (row.get("properties") if isinstance(row.get("properties"), Mapping) else row)
+    )
     return {
         "id": str(row.get("edge_id") or row.get("id") or props.get("id") or ""),
         "subject_entity": str(row.get("from_id") or props.get("subject_entity") or ""),
@@ -229,7 +237,12 @@ class GraphOps:
             if not batch:
                 break
             for row in batch:
-                results.append(dict(row))
+                item = dict(row)
+                props = item.get("properties")
+                if isinstance(props, Mapping):
+                    for k, v in props.items():
+                        item.setdefault(k, v)
+                results.append(item)
             if len(batch) < page_size:
                 break
             last_id = batch[-1].get("id")
@@ -267,7 +280,12 @@ class GraphOps:
             if not batch:
                 break
             for row in batch:
-                results.append(dict(row))
+                item = dict(row)
+                props = item.get("properties")
+                if isinstance(props, Mapping):
+                    for k, v in props.items():
+                        item.setdefault(k, v)
+                results.append(item)
             if len(batch) < page_size:
                 break
             skip += len(batch)
@@ -530,14 +548,7 @@ class GraphOps:
             if (eid, rev) in seen_keys:
                 continue
             seen_keys.add((eid, rev))
-            await self._store.delete_edges(
-                ns,
-                str(row.get("from_label") or LABEL_ENTITY),
-                str(row.get("type") or row.get("edge_type") or ""),
-                str(row.get("to_label") or LABEL_ENTITY),
-                eid,
-                revisions=[rev],
-            )
+            await self._store.delete_edges(ns, eid, revisions=[rev])
             deleted_edges += 1
 
         await self._store.delete_node(ns, LABEL_ENTITY, entity_id)
@@ -617,7 +628,7 @@ class GraphOps:
             )
 
         rid = make_relation_id(from_id, norm_rel, to_id)
-        current = await self._store.get_current_edge(ns, LABEL_ENTITY, norm_rel, LABEL_ENTITY, rid)
+        current = await self._store.get_current_edge(ns, rid)
         new_props = dict(properties or {})
         new_ev = list(evidence or [])
 
@@ -649,9 +660,7 @@ class GraphOps:
                 "valid_to": curr_rel.get("valid_to") or event_time or ts,
                 "invalidated_by": f"{rid}#r{next_rev}",
             }
-            await self._store.update_current_edge(
-                ns, LABEL_ENTITY, norm_rel, LABEL_ENTITY, rid, retired_props
-            )
+            await self._store.update_current_edge(ns, rid, retired_props)
             created = False
         else:
             next_rev = 1
@@ -794,19 +803,15 @@ class GraphOps:
         next_rev = curr["revision"] + 1
         rel_type = curr["type"]
 
-        raw_curr = await self._store.get_current_edge(
-            ns, LABEL_ENTITY, rel_type, LABEL_ENTITY, relation_id
-        )
+        raw_curr = await self._store.get_current_edge(ns, relation_id)
         if raw_curr is not None:
             retired_props = {
-                **(raw_curr.get("props") or {}),
+                **(raw_curr.get("props") or raw_curr.get("properties") or {}),
                 "is_current": False,
                 "valid_to": curr.get("valid_to") or event_time or ts,
                 "invalidated_by": f"{relation_id}#r{next_rev}",
             }
-            await self._store.update_current_edge(
-                ns, LABEL_ENTITY, rel_type, LABEL_ENTITY, relation_id, retired_props
-            )
+            await self._store.update_current_edge(ns, relation_id, retired_props)
 
         new_doc: dict[str, Any] = {
             **curr,
@@ -866,9 +871,7 @@ class GraphOps:
             "valid_to": valid_to if valid_to is not None else curr["valid_to"],
             "corrections": [*curr.get("corrections", []), correction],
         }
-        await self._store.update_current_edge(
-            ns, LABEL_ENTITY, curr["type"], LABEL_ENTITY, relation_id, updated_doc
-        )
+        await self._store.update_current_edge(ns, relation_id, updated_doc)
         return updated_doc
 
     async def end_relation(
@@ -898,9 +901,7 @@ class GraphOps:
             "valid_to": end_ts,
             "invalidated_by": actor or reason or "ended",
         }
-        await self._store.update_current_edge(
-            ns, LABEL_ENTITY, curr["type"], LABEL_ENTITY, relation_id, ended_doc
-        )
+        await self._store.update_current_edge(ns, relation_id, ended_doc)
         return ended_doc
 
     async def certify_relation(
@@ -917,9 +918,7 @@ class GraphOps:
         curr = await self.require_relation(ns, relation_id)
         cert = None if revoke else {"by": by, "note": note, "at": now or _utc_now()}
         updated = {**curr, "certified": cert}
-        await self._store.update_current_edge(
-            ns, LABEL_ENTITY, curr["type"], LABEL_ENTITY, relation_id, updated
-        )
+        await self._store.update_current_edge(ns, relation_id, updated)
         return updated
 
     async def delete_relation(self, ns: str, relation_id: str) -> dict[str, Any]:
@@ -928,9 +927,7 @@ class GraphOps:
             return {"deleted": False, "id": relation_id, "deleted_versions": 0}
         rel_type = str(versions[0].get("type") or versions[0].get("edge_type") or "")
         revs = [int(v.get("revision") or 1) for v in versions]
-        await self._store.delete_edges(
-            ns, LABEL_ENTITY, rel_type, LABEL_ENTITY, relation_id, revisions=revs
-        )
+        await self._store.delete_edges(ns, relation_id, revisions=revs)
         return {"deleted": True, "id": relation_id, "deleted_versions": len(revs)}
 
     # ------------------------------------------------------------------
@@ -973,22 +970,18 @@ class GraphOps:
             await self.upsert_entity(ns, s_type, s_name, placeholder=True, now=ts)
 
         pid = make_preference_id(subject_entity, stance, key, value_entity)
-        existing_edge = await self._store.get_current_edge(
-            ns, LABEL_ENTITY, EDGE_PREFERENCE, LABEL_PREFERENCE, pid
-        )
+        existing_edge = await self._store.get_current_edge(ns, pid)
         next_rev = 1
         if existing_edge is not None:
             curr = _edge_to_preference_version(existing_edge)
             next_rev = curr["revision"] + 1
             retired = {
-                **(existing_edge.get("props") or {}),
+                **(existing_edge.get("props") or existing_edge.get("properties") or {}),
                 "is_current": False,
                 "valid_to": event_time or ts,
                 "invalidated_by": f"{pid}#r{next_rev}",
             }
-            await self._store.update_current_edge(
-                ns, LABEL_ENTITY, EDGE_PREFERENCE, LABEL_PREFERENCE, pid, retired
-            )
+            await self._store.update_current_edge(ns, pid, retired)
 
         doc: dict[str, Any] = {
             "id": pid,
@@ -1087,20 +1080,16 @@ class GraphOps:
                 field="strength",
             )
         ts = now or _utc_now()
-        raw_curr = await self._store.get_current_edge(
-            ns, LABEL_ENTITY, EDGE_PREFERENCE, LABEL_PREFERENCE, preference_id
-        )
+        raw_curr = await self._store.get_current_edge(ns, preference_id)
         next_rev = int(curr.get("revision", 1)) + 1
         if raw_curr is not None:
             retired = {
-                **(raw_curr.get("props") or {}),
+                **(raw_curr.get("props") or raw_curr.get("properties") or {}),
                 "is_current": False,
                 "valid_to": event_time or ts,
                 "invalidated_by": f"{preference_id}#r{next_rev}",
             }
-            await self._store.update_current_edge(
-                ns, LABEL_ENTITY, EDGE_PREFERENCE, LABEL_PREFERENCE, preference_id, retired
-            )
+            await self._store.update_current_edge(ns, preference_id, retired)
 
         updated: dict[str, Any] = {
             **curr,
@@ -1138,9 +1127,7 @@ class GraphOps:
         versions = await self._store.list_edge_versions(ns, preference_id)
         if versions:
             revs = [int(v.get("revision") or 1) for v in versions]
-            await self._store.delete_edges(
-                ns, LABEL_ENTITY, EDGE_PREFERENCE, LABEL_PREFERENCE, preference_id, revisions=revs
-            )
+            await self._store.delete_edges(ns, preference_id, revisions=revs)
         await self._store.delete_node(ns, LABEL_PREFERENCE, preference_id)
         return {"deleted": True, "id": preference_id}
 
@@ -1603,9 +1590,7 @@ class GraphOps:
             if props.get("subject_entity") == old_entity_id:
                 props["subject_entity"] = new_from
 
-            await self._store.delete_edges(
-                ns, from_label, edge_type, to_label, edge_id, revisions=[rev]
-            )
+            await self._store.delete_edges(ns, edge_id, revisions=[rev])
             await self._store.create_edge(
                 ns, from_label, new_from, edge_type, to_label, new_to,
                 edge_id, props, revision=rev, is_current=is_current,
@@ -1755,7 +1740,7 @@ class GraphOps:
                 props["to_entity"] = rw["old_to"]
             if props.get("subject_entity") == rw["new_from"]:
                 props["subject_entity"] = rw["old_from"]
-            await self._store.delete_edges(ns, from_label, edge_type, to_label, edge_id, revisions=[rev])
+            await self._store.delete_edges(ns, edge_id, revisions=[rev])
             await self._store.create_edge(
                 ns,
                 from_label,
@@ -1955,9 +1940,7 @@ class GraphOps:
                 from_id = str(r.get("from_id") or "")
                 to_id = str(r.get("to_id") or "")
                 props = {**(r.get("props") or {}), "type": norm_new}
-                await self._store.delete_edges(
-                    ns, LABEL_ENTITY, norm_old, LABEL_ENTITY, eid, revisions=[rev]
-                )
+                await self._store.delete_edges(ns, eid, revisions=[rev])
                 await self._store.create_edge(
                     ns, LABEL_ENTITY, from_id, norm_new, LABEL_ENTITY, to_id,
                     eid, props, revision=rev, is_current=bool(r.get("is_current", True)),
