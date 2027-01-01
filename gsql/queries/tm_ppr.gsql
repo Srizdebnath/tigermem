@@ -1,0 +1,121 @@
+// TigerMem Phase 7 — Native MPP Personalized PageRank accelerator over TMNode/TMEdge.
+// Uses TigerGraph parallel accumulators for server-side PPR traversal.
+// Requires the fixed generic TMNode / TMEdge schema (see gsql/schema.gsql).
+
+USE GRAPH @GRAPH_NAME@
+
+CREATE OR REPLACE DISTRIBUTED QUERY tm_ppr(
+  STRING ns_val,
+  SET<STRING> seed_ids,
+  DOUBLE damping = 0.85,
+  INT max_iter = 20,
+  DOUBLE epsilon = 1e-5,
+  INT max_results = 100,
+  BOOL current_only = TRUE,
+  SET<STRING> edge_types = (),
+  BOOL ignore_hubs = TRUE,
+  INT hub_threshold = 50
+) FOR GRAPH @GRAPH_NAME@ {
+  TYPEDEF TUPLE<STRING node_id, STRING label, DOUBLE score, STRING doc> PprResult;
+
+  SumAccum<DOUBLE> @score;
+  SumAccum<DOUBLE> @received;
+  SumAccum<DOUBLE> @out_degree;
+  OrAccum @is_seed;
+  OrAccum @is_hub;
+  SumAccum<DOUBLE> @@max_delta;
+  SumAccum<DOUBLE> @@dangling_mass;
+  SumAccum<DOUBLE> @@seed_count;
+  HeapAccum<PprResult>(max_results, score DESC, node_id ASC) @@top_nodes;
+
+  DOUBLE base_restart = 0.0;
+  DOUBLE dangling_share = 0.0;
+  INT iter_idx = 0;
+
+  // 1. Identify all vertices in namespace and mark seeds.
+  AllNodes = {TMNode.*};
+  NsNodes = SELECT v FROM AllNodes:v
+            WHERE v.ns == ns_val
+            ACCUM
+              IF seed_ids.contains(v.node_id) THEN
+                v.@is_seed += TRUE,
+                @@seed_count += 1.0
+              END;
+
+  IF @@seed_count <= 0.0 THEN
+    PRINT @@top_nodes AS results, 0 AS iterations, 0.0 AS residual;
+    RETURN;
+  END;
+
+  // 2. Initialize scores uniformly on seed set.
+  base_restart = (1.0 - damping) / @@seed_count;
+  NsNodes = SELECT v FROM NsNodes:v
+            WHERE v.@is_seed == TRUE
+            ACCUM v.@score = 1.0 / @@seed_count;
+
+  // 3. Compute effective out-degrees for current/filtered edges and flag hubs.
+  DegreeCalc = SELECT s FROM NsNodes:s -(TMEdge>:e)- TMNode:t
+               WHERE e.ns == ns_val
+                 AND t.ns == ns_val
+                 AND (NOT current_only OR e.is_current == TRUE)
+                 AND (edge_types.size() == 0 OR edge_types.contains(e.edge_type))
+               ACCUM s.@out_degree += 1.0
+               POST-ACCUM
+                 IF ignore_hubs AND s.@out_degree >= hub_threshold AND NOT s.@is_seed THEN
+                   s.@is_hub += TRUE
+                 END;
+
+  // 4. Iterative power method with teleportation back to seeds.
+  Active = NsNodes;
+  WHILE iter_idx < max_iter DO
+    @@max_delta = 0.0;
+    @@dangling_mass = 0.0;
+
+    // Reset received mass.
+    Active = SELECT v FROM Active:v
+             POST-ACCUM v.@received = 0.0;
+
+    // Scatter probability mass along outgoing edges (skip non-seed hubs if enabled).
+    Propagated = SELECT t FROM Active:s -(TMEdge>:e)- TMNode:t
+                 WHERE e.ns == ns_val
+                   AND t.ns == ns_val
+                   AND (NOT current_only OR e.is_current == TRUE)
+                   AND (edge_types.size() == 0 OR edge_types.contains(e.edge_type))
+                   AND s.@out_degree > 0.0
+                   AND NOT s.@is_hub
+                 ACCUM t.@received += damping * (s.@score / s.@out_degree);
+
+    // Collect dangling mass from nodes with zero effective out-degree or skipped hubs.
+    Active = SELECT v FROM Active:v
+             ACCUM
+               IF v.@out_degree == 0.0 OR v.@is_hub THEN
+                 @@dangling_mass += v.@score
+               END;
+
+    // Update vertex scores and track L-infinity convergence delta.
+    dangling_share = (damping * @@dangling_mass) / @@seed_count;
+    Active = SELECT v FROM Active:v
+             POST-ACCUM
+               DOUBLE next_score = v.@received,
+               IF v.@is_seed THEN
+                 next_score = next_score + base_restart + dangling_share
+               END,
+               DOUBLE delta = abs(next_score - v.@score),
+               IF delta > @@max_delta THEN
+                 @@max_delta = delta
+               END,
+               v.@score = next_score;
+
+    iter_idx = iter_idx + 1;
+    IF @@max_delta < epsilon THEN
+      BREAK;
+    END;
+  END;
+
+  // 5. Gather top-K ranked vertices.
+  Scored = SELECT v FROM Active:v
+           WHERE v.@score > 0.0
+           POST-ACCUM @@top_nodes += PprResult(v.node_id, v.label, v.@score, v.doc);
+
+  PRINT @@top_nodes AS results, iter_idx AS iterations, @@max_delta AS residual;
+}
