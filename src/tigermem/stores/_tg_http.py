@@ -402,6 +402,58 @@ class TigerGraphHTTPClient:
             params["atomic"] = "true"
         return self._request_json("POST", path, params=params, body=payload)
 
+    def get_vertex(
+        self,
+        vertex_type: str,
+        vertex_id: str,
+        *,
+        timeout: float | None = None,
+    ) -> dict[str, Any] | None:
+        graph = urllib.parse.quote(self.config.graph, safe="")
+        vtype = urllib.parse.quote(vertex_type, safe="")
+        vid = urllib.parse.quote(vertex_id, safe="")
+        try:
+            resp = self._request_json(
+                "GET",
+                f"/restpp/graph/{graph}/vertices/{vtype}/{vid}",
+                timeout=timeout,
+            )
+        except StoreError as exc:
+            msg = str(exc).lower()
+            if exc.code == "database_not_found" or "rest-3002" in msg or "does not exist" in msg:
+                return None
+            raise
+        results = resp.get("results")
+        if isinstance(results, list) and results:
+            return results[0] if isinstance(results[0], dict) else None
+        return None
+
+    def get_edges_from(
+        self,
+        vertex_type: str,
+        vertex_id: str,
+        edge_type: str = "TMEdge",
+        *,
+        timeout: float | None = None,
+    ) -> list[dict[str, Any]]:
+        graph = urllib.parse.quote(self.config.graph, safe="")
+        vtype = urllib.parse.quote(vertex_type, safe="")
+        vid = urllib.parse.quote(vertex_id, safe="")
+        etype = urllib.parse.quote(edge_type, safe="")
+        try:
+            resp = self._request_json(
+                "GET",
+                f"/restpp/graph/{graph}/edges/{vtype}/{vid}/{etype}",
+                timeout=timeout,
+            )
+        except StoreError as exc:
+            msg = str(exc).lower()
+            if exc.code == "database_not_found" or "rest-3002" in msg or "does not exist" in msg:
+                return []
+            raise
+        results = resp.get("results")
+        return [r for r in results if isinstance(r, dict)] if isinstance(results, list) else []
+
     def run_query(
         self,
         query_name: str,

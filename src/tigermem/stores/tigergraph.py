@@ -137,8 +137,9 @@ def _split_tg_pk(pk: str) -> tuple[str, str, str]:
 def _decode_tg_edge(item: dict[str, Any]) -> dict[str, Any]:
     attrs = item.get("attributes", item)
     ek = str(attrs.get("edge_key") or item.get("discriminator") or "")
-    from_pk = str(item.get("from_id") or "")
-    to_pk = str(item.get("to_id") or "")
+    # GSQL query output uses from_id/to_id; direct RESTPP edge reads use v_id1/v_id2.
+    from_pk = str(item.get("from_id") or item.get("v_id1") or "")
+    to_pk = str(item.get("to_id") or item.get("v_id2") or "")
     from_ns, from_label_pk, from_id = _split_tg_pk(from_pk) if from_pk else ("", "", "")
     _, to_label_pk, to_id = _split_tg_pk(to_pk) if to_pk else ("", "", "")
     ns = str(attrs.get("ns") or from_ns)
@@ -316,11 +317,10 @@ class TigerGraphStore:
         if self._tx_active and pk in self._tx_vertices:
             attrs = self._tx_vertices[pk]
             return _decode_tg_node({"v_id": pk, "attributes": {k: v["value"] for k, v in attrs.items()}})
-        matches = await self.match_nodes(ns, label=label, limit=1000)
-        for node in matches:
-            if node["id"] == node_id:
-                return node
-        return None
+        raw = await asyncio.to_thread(self._http.get_vertex, "TMNode", pk)
+        if raw is None:
+            return None
+        return _decode_tg_node(raw)
 
     async def node_exists(self, ns: str, label: str, node_id: str) -> bool:
         return (await self.get_node(ns, label, node_id)) is not None
@@ -658,6 +658,34 @@ class TigerGraphStore:
         self._ensure_open()
         if limit <= 0:
             return []
+        if from_id and from_label:
+            from_pk = node_pk(ns, from_label, from_id)
+            raw_edges = await asyncio.to_thread(self._http.get_edges_from, "TMNode", from_pk, "TMEdge")
+            out: list[dict[str, Any]] = []
+            skipped = 0
+            for raw in raw_edges:
+                edge = _decode_tg_edge(raw)
+                if edge["ns"] != ns:
+                    continue
+                if to_label and edge["to_label"] != to_label:
+                    continue
+                if edge_type and edge["type"] != edge_type:
+                    continue
+                if to_id and edge["to_id"] != to_id:
+                    continue
+                if current_only and not edge["is_current"]:
+                    continue
+                if id_gt and edge["id"] <= id_gt:
+                    continue
+                if not match_props(edge["properties"], where):
+                    continue
+                if skipped < skip:
+                    skipped += 1
+                    continue
+                out.append(edge)
+                if len(out) >= limit:
+                    break
+            return out
         params: dict[str, Any] = {
             "ns_filter": ns,
             "from_label": from_label or "",
