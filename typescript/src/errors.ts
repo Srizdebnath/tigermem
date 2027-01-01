@@ -360,15 +360,25 @@ export class NotFoundError extends TigerMemError {
 
   constructor(
     objectType: string,
-    objectId: string,
+    objectId?: string | (ErrorOptions & { namespace?: string; suggestion?: string }),
     message?: string,
-    options: { namespace?: string; suggestion?: string } = {},
+    options: ErrorOptions & { namespace?: string; suggestion?: string } = {},
   ) {
+    if (typeof objectId === "object" && objectId !== null) {
+      super(objectType, { code: objectId.code ?? "not_found", field: objectId.field });
+      this.objectType = "";
+      this.objectId = "";
+      return;
+    }
+    const oid = objectId ?? "";
     const where = options.namespace ? ` in namespace '${options.namespace}'` : "";
     const guess = options.suggestion ? `; did you mean '${options.suggestion}'?` : "";
-    super(message ?? `${objectType} '${objectId}' does not exist${where}${guess}`, { code: "not_found" });
+    super(message ?? `${objectType} '${oid}' does not exist${where}${guess}`, {
+      code: options.code ?? "not_found",
+      field: options.field,
+    });
     this.objectType = objectType;
-    this.objectId = objectId;
+    this.objectId = oid;
   }
 }
 
@@ -376,10 +386,25 @@ export class ConflictError extends TigerMemError {
   objectType: string;
   objectId: string;
 
-  constructor(objectType: string, objectId: string, message?: string) {
-    super(message ?? `${objectType} '${objectId}' already exists`, { code: "already_exists" });
+  constructor(
+    objectType: string,
+    objectId?: string | ErrorOptions,
+    message?: string,
+    options: ErrorOptions = {},
+  ) {
+    if (typeof objectId === "object" && objectId !== null) {
+      super(objectType, { code: objectId.code ?? "already_exists", field: objectId.field });
+      this.objectType = "";
+      this.objectId = "";
+      return;
+    }
+    const oid = objectId ?? "";
+    super(message ?? `${objectType} '${oid}' already exists`, {
+      code: options.code ?? "already_exists",
+      field: options.field,
+    });
     this.objectType = objectType;
-    this.objectId = objectId;
+    this.objectId = oid;
   }
 }
 

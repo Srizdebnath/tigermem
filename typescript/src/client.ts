@@ -44,13 +44,15 @@ export class TigerMem {
 		this._schema = opts.schema ?? null;
 		this.ops = new GraphOps(store);
 
-		const level = requireLevel(opts.preset ?? "balanced");
+		const level = opts.preset ?? "balanced";
+		requireLevel("preset", level);
 		let resolved: Record<string, string> = { ...(PRESETS[level] ?? {}) };
 		if (opts.tierOverrides) {
 			resolved = { ...resolved, ...opts.tierOverrides };
 		}
 		if (opts.maxTier) {
-			const ceiling = requireLevel(opts.maxTier);
+			const ceiling = opts.maxTier;
+			requireLevel("maxTier", ceiling);
 			for (const [cap, tier] of Object.entries(resolved)) {
 				resolved[cap] = clamp(cap, tier, ceiling);
 			}

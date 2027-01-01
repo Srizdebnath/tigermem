@@ -40,12 +40,14 @@ class TigerMem:
         self._schema = schema
         self._ops = GraphOps(store)
 
-        level = require_level(preset)
+        require_level("preset", preset)
+        level = preset
         resolved = dict(PRESETS[level])
         for cap, tier in (tier_overrides or {}).items():
             resolved[cap] = tier
         if max_tier is not None:
-            ceiling_level = require_level(max_tier)
+            require_level("max_tier", max_tier)
+            ceiling_level = max_tier
             resolved = {cap: clamp(cap, tier, ceiling_level) for cap, tier in resolved.items()}
         self._tiers: dict[str, str] = resolved
 

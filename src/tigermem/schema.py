@@ -738,6 +738,8 @@ def check_schema_version(stored_version: int | None, incoming_version: int) -> N
     """Reject schema writes older than the currently persisted schema version."""
     if stored_version is not None and incoming_version < stored_version:
         raise ConflictError(
+            "schema",
+            str(incoming_version),
             f"Incoming schema version {incoming_version} is older than stored version {stored_version}",
             code="schema_outdated",
             field="version",

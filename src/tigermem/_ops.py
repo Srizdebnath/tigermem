@@ -147,6 +147,8 @@ def _merge_external_ids(
         sv = str(v)
         if k in merged and merged[k] != sv:
             raise ConflictError(
+                "entity",
+                entity_id,
                 f"External ID conflict on entity '{entity_id}' for key '{k}': "
                 f"existing='{merged[k]}' vs incoming='{sv}'",
                 code="external_id_conflict",
@@ -362,6 +364,8 @@ class GraphOps:
         node = await self.get_entity(ns, entity_id)
         if node is None:
             raise NotFoundError(
+                "entity",
+                entity_id,
                 f"Entity '{entity_id}' not found in namespace '{ns}'",
                 code="entity_not_found",
                 field="entity_id",
@@ -574,6 +578,8 @@ class GraphOps:
         if from_node is None:
             if not placeholders:
                 raise NotFoundError(
+                    "entity",
+                    from_id,
                     f"Source entity '{from_id}' not found",
                     code="entity_not_found",
                     field="from_entity",
@@ -588,6 +594,8 @@ class GraphOps:
         if to_node is None:
             if not placeholders:
                 raise NotFoundError(
+                    "entity",
+                    to_id,
                     f"Target entity '{to_id}' not found",
                     code="entity_not_found",
                     field="to_entity",
@@ -626,6 +634,8 @@ class GraphOps:
 
             if curr_rel.get("certified"):
                 raise ConflictError(
+                    "relation",
+                    rid,
                     f"Relation '{rid}' is certified and cannot be overwritten automatically",
                     code="relation_certified",
                     field="certified",
@@ -690,6 +700,8 @@ class GraphOps:
         rel = await self.get_relation(ns, relation_id)
         if rel is None:
             raise NotFoundError(
+                "relation",
+                relation_id,
                 f"Relation '{relation_id}' not found in namespace '{ns}'",
                 code="relation_not_found",
                 field="relation_id",
@@ -759,6 +771,8 @@ class GraphOps:
         curr = await self.require_relation(ns, relation_id)
         if curr.get("certified"):
             raise ConflictError(
+                "relation",
+                relation_id,
                 f"Relation '{relation_id}' is certified and cannot be updated",
                 code="relation_certified",
                 field="certified",
@@ -836,6 +850,8 @@ class GraphOps:
         curr = await self.require_relation(ns, relation_id)
         if curr.get("certified"):
             raise ConflictError(
+                "relation",
+                relation_id,
                 f"Relation '{relation_id}' is certified and cannot be corrected",
                 code="relation_certified",
                 field="certified",
@@ -868,6 +884,8 @@ class GraphOps:
         curr = await self.require_relation(ns, relation_id)
         if curr.get("certified"):
             raise ConflictError(
+                "relation",
+                relation_id,
                 f"Relation '{relation_id}' is certified and cannot be ended",
                 code="relation_certified",
                 field="certified",
@@ -945,6 +963,8 @@ class GraphOps:
         if await self.get_entity(ns, subject_entity) is None:
             if not placeholders:
                 raise NotFoundError(
+                    "entity",
+                    subject_entity,
                     f"Subject entity '{subject_entity}' not found",
                     code="entity_not_found",
                     field="subject_entity",
@@ -1053,6 +1073,8 @@ class GraphOps:
         curr = await self.get_preference(ns, preference_id)
         if curr is None:
             raise NotFoundError(
+                "preference",
+                preference_id,
                 f"Preference '{preference_id}' not found",
                 code="preference_not_found",
                 field="preference_id",
@@ -1134,6 +1156,8 @@ class GraphOps:
             rel = await self.get_relation(ns, step_id)
             if rel is None:
                 raise NotFoundError(
+                    "relation",
+                    step_id,
                     f"Decision step references missing relation '{step_id}'",
                     code="relation_not_found",
                     field="steps",
@@ -1241,6 +1265,8 @@ class GraphOps:
         curr = await self.get_decision(ns, decision_id)
         if curr is None:
             raise NotFoundError(
+                "decision",
+                decision_id,
                 f"Decision '{decision_id}' not found",
                 code="decision_not_found",
                 field="decision_id",
@@ -1324,7 +1350,10 @@ class GraphOps:
         normalized = normalize_source_text(text)
         source_doc = await self.upsert_source(ns, source_id, now=known_at)
         sid = source_doc["id"]
-        sv_id = make_source_version_id(source_id, normalized, tuple(chunk_sizes or ()))
+        sizes_pair = (int(chunk_sizes[0]), int(chunk_sizes[1])) if chunk_sizes and len(chunk_sizes) >= 2 else None
+        from .ids import text_version_id as _text_version_id
+
+        sv_id = _text_version_id(source_id, normalized, sizes_pair)
         existing = await self._store.get_node(ns, LABEL_SOURCE_VERSION, sv_id)
         ts = known_at or _utc_now()
 
@@ -1384,7 +1413,15 @@ class GraphOps:
         confidence: float = 1.0,
         now: str | None = None,
     ) -> dict[str, Any]:
-        ev_id = make_evidence_id(source_version, target_id, chunk_id or "", quote or "")
+        ev_id = make_evidence_id(
+            target_id,
+            source_id,
+            source_version,
+            chunk_id,
+            quote,
+            start_offset,
+            end_offset,
+        )
         doc: dict[str, Any] = {
             "id": ev_id,
             "target_id": target_id,
@@ -1676,12 +1713,16 @@ class GraphOps:
         record = await self._store.get_node(ns, LABEL_MERGE, merge_id)
         if record is None:
             raise NotFoundError(
+                "merge",
+                merge_id,
                 f"Merge record '{merge_id}' not found",
                 code="not_found",
                 field="merge_id",
             )
         if record.get("unmerged"):
             raise ConflictError(
+                "merge",
+                merge_id,
                 f"Merge record '{merge_id}' has already been unmerged",
                 code="conflict",
                 field="merge_id",

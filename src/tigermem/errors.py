@@ -709,19 +709,33 @@ class TigerMemError(Exception):
     code: ErrorCode = "invalid_argument"
     field: str | None = None
 
-    def __init__(self, message: str = "", *, code: ErrorCode | None = None, field: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        code: ErrorCode | None = None,
+        field: str | None = None,
+        hint: str | None = None,
+        retryable: bool | None = None,
+    ) -> None:
         super().__init__(message)
         if code is not None:
             self.code = code
         if field is not None:
             self.field = field
+        self._hint = hint
+        self._retryable = retryable
 
     @property
     def hint(self) -> str:
+        if self._hint is not None:
+            return self._hint
         return HINTS[self.code]
 
     @property
     def retryable(self) -> bool:
+        if self._retryable is not None:
+            return self._retryable
         return isinstance(self, TransientError) or self.code == "llm_rate_limited"
 
     @property
@@ -754,9 +768,11 @@ class ValidationError(TigerMemError):
         *,
         code: ErrorCode | None = None,
         field: str | None = None,
+        hint: str | None = None,
+        retryable: bool | None = None,
         violations: list[SchemaViolation] | None = None,
     ) -> None:
-        super().__init__(message, code=code, field=field)
+        super().__init__(message, code=code, field=field, hint=hint, retryable=retryable)
         self.violations = violations or []
 
     def to_dict(self) -> dict[str, Any]:
@@ -779,12 +795,22 @@ class NotFoundError(TigerMemError):
         *,
         namespace: str | None = None,
         suggestion: str | None = None,
+        code: ErrorCode | None = None,
+        field: str | None = None,
+        hint: str | None = None,
+        retryable: bool | None = None,
     ) -> None:
         self.object_type = object_type
         self.object_id = object_id
         where = "" if namespace is None else f" in namespace {namespace!r}"
         guess = "" if suggestion is None else f"; did you mean {suggestion!r}?"
-        super().__init__(message or f"{object_type} {object_id!r} does not exist{where}{guess}")
+        super().__init__(
+            message or f"{object_type} {object_id!r} does not exist{where}{guess}",
+            code=code,
+            field=field,
+            hint=hint,
+            retryable=retryable,
+        )
 
 
 class ConflictError(TigerMemError):
@@ -792,10 +818,26 @@ class ConflictError(TigerMemError):
 
     code: ErrorCode = "already_exists"
 
-    def __init__(self, object_type: str, object_id: str, message: str | None = None) -> None:
+    def __init__(
+        self,
+        object_type: str,
+        object_id: str,
+        message: str | None = None,
+        *,
+        code: ErrorCode | None = None,
+        field: str | None = None,
+        hint: str | None = None,
+        retryable: bool | None = None,
+    ) -> None:
         self.object_type = object_type
         self.object_id = object_id
-        super().__init__(message or f"{object_type} {object_id!r} already exists")
+        super().__init__(
+            message or f"{object_type} {object_id!r} already exists",
+            code=code,
+            field=field,
+            hint=hint,
+            retryable=retryable,
+        )
 
 
 class SetupError(TigerMemError):

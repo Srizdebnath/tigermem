@@ -28,6 +28,6 @@ CREATE DIRECTED EDGE TMEdge (
   from_label STRING,
   to_label STRING,
   doc STRING
-);
+) WITH REVERSE_EDGE="reverse_TMEdge";
 
 CREATE GRAPH tigermem (TMNode, TMEdge);

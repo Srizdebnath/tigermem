@@ -65,8 +65,9 @@ class TestCypherGuard(unittest.TestCase):
             "MERGE (n:TMNode {id: '1'})",
             "DROP INDEX idx",
         ):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(Exception) as ctx:
                 assert_read_only_cypher(bad)
+            self.assertIn(type(ctx.exception).__name__, ("ValueError", "ValidationError"))
 
 
 class TestMCPServer(unittest.TestCase):

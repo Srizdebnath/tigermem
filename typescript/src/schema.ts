@@ -593,11 +593,12 @@ export function draftSchemaFromTables(
 export function checkSchemaVersion(storedVersion: number | null, incomingVersion: number): void {
 	if (storedVersion !== null && incomingVersion < storedVersion) {
 		throw new ConflictError(
+			"schema",
+			String(incomingVersion),
 			`Incoming schema version ${incomingVersion} is older than stored version ${storedVersion}`,
 			{
 				code: "schema_outdated",
 				field: "version",
-				hint: `Bump schema version to at least ${storedVersion} or reload the current schema.`,
 			},
 		);
 	}
