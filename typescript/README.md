@@ -16,10 +16,9 @@ npm install @tigermem/sdk
 ## Quickstart
 
 ```ts
-import { TigerGraphStore, TigerMem } from "@tigermem/sdk";
+import { GraphSettings, openClient } from "@tigermem/sdk";
 
-const store = TigerGraphStore.fromEnv();
-const mem = new TigerMem({ store, ns: "demo" });
+const mem = await openClient(GraphSettings.fromEnv());
 
 await mem.initialize();
 try {
@@ -47,7 +46,7 @@ A zero-dependency `SQLiteStore` is also available for local, offline use and tes
 ## CLI
 
 ```bash
-npx @tigermem/sdk --help
+npx -p @tigermem/sdk tigermem --help
 ```
 
 ## What is inside

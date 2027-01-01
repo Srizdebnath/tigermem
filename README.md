@@ -51,7 +51,7 @@ Flat vector retrieval loses relationships, provenance, and change over time. Tig
 | `extraction` | `off`, `regex`, `spacy`, `llm` | `spacy` |
 | `resolution` | `exact`, `default`, `fuzzy`, `llm` | `default` |
 | `contradiction` | `off`, `warn`, `supersede`, `llm` | `warn` |
-| `seeds` | `bm25`, `synonyms`, `embeddings` | `synonyms` |
+| `seeds` | `bm25`, `synonyms`, `embeddings`, `tigervector` | `synonyms` |
 | `traversal` | `bfs`, `dfs`, `ppr` | `bfs` |
 | `rerank` | `off`, `lexical`, `embeddings` | `off` |
 
@@ -83,13 +83,10 @@ TIGERMEM_TG_PORT=443
 pip install tigermem
 
 # Optional extras
-pip install "tigermem[tigergraph]"   # pyTigerGraph support
-pip install "tigermem[llm]"          # instructor + litellm extractors
 pip install "tigermem[tokenizer]"    # tiktoken chunking
 pip install "tigermem[ner]"          # spaCy NER extractor
 pip install "tigermem[mcp]"          # MCP server
 pip install "tigermem[code]"         # tree-sitter code graph indexer
-pip install "tigermem[otel]"         # OpenTelemetry instrumentation
 pip install "tigermem[all]"          # all optional features
 ```
 
@@ -105,12 +102,12 @@ npm install @tigermem/sdk
 
 ```python
 import asyncio
-from tigermem import TigerMem, TigerGraphStore
+from tigermem import GraphSettings, open_client
 
 
 async def main() -> None:
-    store = TigerGraphStore.from_env()
-    async with TigerMem(store=store, ns="demo") as mem:
+    settings = GraphSettings.from_env()  # reads TIGERMEM_* env vars
+    async with open_client(settings) as mem:
         await mem.insert.text(
             "Alice joined Acme as Principal Engineer in 2025.",
             source_id="team-notes",
@@ -125,10 +122,9 @@ asyncio.run(main())
 ### TypeScript Quickstart
 
 ```ts
-import { TigerGraphStore, TigerMem } from "@tigermem/sdk";
+import { GraphSettings, openClient } from "@tigermem/sdk";
 
-const store = TigerGraphStore.fromEnv();
-const mem = new TigerMem({ store, ns: "demo" });
+const mem = await openClient(GraphSettings.fromEnv());
 
 await mem.initialize();
 try {

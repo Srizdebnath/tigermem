@@ -2063,8 +2063,32 @@ export class GraphOps {
   }
 
   async doctor(ns: string): Promise<Rec> {
-    const nodesByLabel = await this.store.countNodesByNs(ns);
-    const edgesByType = await this.store.countEdgesByNs();
+    const nodesByLabel: Record<string, number> = {};
+    for (const label of [
+      LABEL_ENTITY,
+      LABEL_PREFERENCE,
+      LABEL_DECISION,
+      LABEL_SOURCE,
+      LABEL_SOURCE_VERSION,
+      LABEL_CHUNK,
+      LABEL_EVIDENCE,
+    ]) {
+      const count = (await this.store.countNodesByNs(label))[ns] ?? 0;
+      if (count) {
+        nodesByLabel[label] = count;
+      }
+    }
+    const edgesByType: Record<string, number> = {};
+    const currentEdges = await this.store.matchEdges(ns, {
+      currentOnly: true,
+      limit: 100_000,
+    });
+    for (const edge of currentEdges) {
+      const etype = String(edge.type ?? edge.edge_type ?? "");
+      if (etype) {
+        edgesByType[etype] = (edgesByType[etype] ?? 0) + 1;
+      }
+    }
     const totalNodes = await this.store.countNodesInNs(ns);
     const totalEdgeVersions = await this.store.countEdgeVersionsInNs(ns);
     return {
