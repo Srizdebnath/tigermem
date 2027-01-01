@@ -7,13 +7,14 @@
  */
 
 import * as readline from "node:readline";
+import { VERSION } from "./errors.ts";
 import { ERROR_HINTS, TOOL_BY_NAME, listTools, toMcpToolDict } from "./mcpSpec.ts";
 import type { ToolErrorPayload } from "./mcpSpec.ts";
 import { GraphSettings, openClient, redactSecrets } from "./runtime.ts";
 
 export const MCP_PROTOCOL_VERSION = "2024-11-05";
 export const SERVER_NAME = "tigermem";
-export const SERVER_VERSION = "0.1.0";
+export const SERVER_VERSION = VERSION;
 
 const CYPHER_STRIP_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g;
 const MUTATING_CYPHER_RE = /\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|ALTER|TRUNCATE|LOAD\s+CSV|FOREACH)\b/i;

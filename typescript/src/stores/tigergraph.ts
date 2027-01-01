@@ -68,6 +68,16 @@ function decodeTgNode(item: Record<string, unknown>): NodeRecord {
   };
 }
 
+function splitTgPk(pk: string): [string, string, string] {
+  if (pk.includes("\x1f")) return parseNodePk(pk);
+  const first = pk.indexOf(",");
+  if (first !== -1) {
+    const second = pk.indexOf(",", first + 1);
+    if (second !== -1) return [pk.slice(0, first), pk.slice(first + 1, second), pk.slice(second + 1)];
+  }
+  return ["", "", pk];
+}
+
 function decodeTgEdge(item: Record<string, unknown>): EdgeRecord {
   const attrs = (item.attributes ?? item) as Record<string, unknown>;
   const ek = String(attrs.edge_key ?? item.discriminator ?? "");
@@ -78,8 +88,8 @@ function decodeTgEdge(item: Record<string, unknown>): EdgeRecord {
   let fromId = "";
   let toLabelPk = "";
   let toId = "";
-  if (fromPk.includes("\x1f")) [fromNs, fromLabelPk, fromId] = parseNodePk(fromPk);
-  if (toPk.includes("\x1f")) [, toLabelPk, toId] = parseNodePk(toPk);
+  if (fromPk) [fromNs, fromLabelPk, fromId] = splitTgPk(fromPk);
+  if (toPk) [, toLabelPk, toId] = splitTgPk(toPk);
   const edgeId = String(attrs.edge_id ?? "");
   const revision = Number(attrs.revision ?? 1);
   return {

@@ -466,12 +466,12 @@ def at_commit(
 ) -> CodeGraph:
     """Build a :class:`CodeGraph` from a specific git commit without checking it out."""
     root = Path(repo_root).resolve(strict=True)
-    if not commit or not commit.strip():
-        raise ValueError("commit must be a non-empty git ref or SHA.")
+    if not commit or not commit.strip() or commit.strip().startswith("-"):
+        raise ValueError("commit must be a non-empty git ref or SHA without a leading '-'.")
 
     # Resolve ref to full commit SHA safely (prevents flag injection with '--').
     rev_proc = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--verify", f"{commit}^{{commit}}"],
+        ["git", "-C", str(root), "rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}"],
         capture_output=True,
         text=True,
         check=False,

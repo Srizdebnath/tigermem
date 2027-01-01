@@ -634,7 +634,7 @@ def _cmd_export_typed_schema(args: argparse.Namespace, settings: GraphSettings) 
         vector_dim=args.vector_dim,
         include_reverse_edges=not args.no_reverse_edges,
     )
-    print(exported.combined_gsql)
+    print(exported.combined_gsql())
     return 0
 
 

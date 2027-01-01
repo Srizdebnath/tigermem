@@ -3,7 +3,7 @@
 **Version:** 0.1.0-draft  
 **Status:** Approved Baseline v1.0  
 **Repository:** `https://github.com/Srizdebnath/tigermem` (Public)  
-**Implementation Approach:** Clean-room from scratch (referencing `hydra-db/selfgraph` architecture & contract only)  
+**Implementation Approach:** Clean-room from scratch (open-source, specification-driven design)  
 **SDKs (Day 1):** Python 3.10+ (`tigermem`) **and** TypeScript / Node 20+ (`@tigermem/sdk`) with byte-for-byte conformance tests  
 **Target Graph Engine:** TigerGraph **Savanna Cloud** (primary) + local SQLite/in-memory store for offline unit tests
 
@@ -11,7 +11,7 @@
 
 ## 1. Purpose & Vision
 
-**TigerMem** is an open-source, TigerGraph-native **temporal context and knowledge graph framework** for AI agents and applications. It provides the capabilities of HydraDB's **SelfGraph**—turning unstructured text, docs, and code into a versioned, source-backed context graph queried over SDK, CLI, and MCP—while built specifically for **TigerGraph's architecture**.
+**TigerMem** is an open-source, TigerGraph-native **temporal context and knowledge graph framework** for AI agents and applications. It turns unstructured text, docs, and code into a versioned, source-backed context graph queried over SDK, CLI, and MCP—built specifically for **TigerGraph's architecture**.
 
 ### Core Goals
 1. **Context Graph, not just flat RAG:** Store entities, typed relations, preferences, decisions, source passages, evidence quotes, and bitemporal validity (`as_of` / `known_at`).
@@ -21,7 +21,7 @@
 5. **Agent-First Ergonomics:** Structured error codes, actionable hints, citation checks, answerability checks, and full MCP tool exposure.
 
 ### Explicit Non-Goals (Core)
-Following SelfGraph's core scope discipline:
+TigerMem maintains a disciplined core scope:
 - No bundled LLM or bundled embedding model in the core package.
 - No arbitrary row-level tabular data ingestion (schema drafting reads table metadata only).
 - No English-to-GSQL/Cypher generator in core.
@@ -37,18 +37,18 @@ This section captures verified TigerGraph architectural properties and their dir
 |---|---|---|
 | **Deployment Targets** | **TigerGraph Savanna Cloud** (primary): fully managed, separated storage and compute, workgroups/workspaces, pause/resume compute, port `443` HTTPS, control-plane API `https://api.tgcloud.io`, unified 4.x data-plane RESTPP endpoints. Local SQLite/in-memory store used strictly for offline unit tests. | Configure via `TIGERMEM_TG_HOST` (HTTPS Savanna endpoint), `TIGERMEM_TG_GRAPH`, `TIGERMEM_TG_TOKEN` (or `TIGERMEM_TG_SECRET` for token exchange), optional `TIGERMEM_TG_PORT` (default `443`). Handle Savanna cold-start/paused-workgroup responses cleanly as `store_not_started` / `TransientError`. Never log or echo tokens/secrets. |
 | **Authentication** | Token-based auth prioritized over raw user/password; `pyTigerGraph` supports `getToken()` and unified 4.x RESTPP endpoints. | Support explicit bearer token or secret-to-token exchange in the store; fail with coded `store_auth_failed`. |
-| **Schema Evolution** | DDL runs as **Schema Change Jobs** managed by Dynamic Schema Change (DSC). Active loading jobs block/delay schema updates; frequent ad-hoc DDL causes contention. | **Critical:** Do **not** run `ALTER GRAPH` on every new entity/relation type discovered by an LLM. Use a **fixed generic TigerGraph schema** (`TMNode` vertex + `TMEdge` edge with JSON payload + indexed scalar keys), mirroring SelfGraph's Kùzu/SQLite approach, with an optional future typed-projection export. |
+| **Schema Evolution** | DDL runs as **Schema Change Jobs** managed by Dynamic Schema Change (DSC). Active loading jobs block/delay schema updates; frequent ad-hoc DDL causes contention. | **Critical:** Do **not** run `ALTER GRAPH` on every new entity/relation type discovered by an LLM. Use a **fixed generic TigerGraph schema** (`TMNode` vertex + `TMEdge` edge with JSON payload + indexed scalar keys), with an optional future typed-projection export. |
 | **Vertex & Edge Identity** | Vertices have a typed `PRIMARY_ID` (string). Directed/undirected edges between two vertex types require a discriminator (`DISCRIMINATOR(...)`) to store multiple parallel edges (e.g., multiple revisions of the same relation). | Encode `ns` + record `id` in composite keys (e.g., `TMNode` primary id `"{ns}\x1f{id}"`, or separate `ns` attribute + hash key). For versioned edges, use `revision` (or `id#revision`) as the edge **discriminator** so every historical version of a relation coexists natively without overwriting. |
-| **Transactions & Atomicity** | TigerGraph RESTPP `upsertData()` supports atomic batch requests (`atomic=True`), conflict resolution, and `ackAll`. It does **not** expose multi-request SQL-style interactive transactions (`BEGIN`/`COMMIT`/`ROLLBACK`) over HTTP. | Document `transaction()` in `TigerGraphStore` as a **buffered/atomic-batch context** for pure upserts (flushed on clean exit) or auto-commit fallback with explicit capability flag `AUTO_COMMIT = True` (matching HydraDB/Kùzu in SelfGraph). `lock_node()` is serialized client-side or best-effort no-op. |
+| **Transactions & Atomicity** | TigerGraph RESTPP `upsertData()` supports atomic batch requests (`atomic=True`), conflict resolution, and `ackAll`. It does **not** expose multi-request SQL-style interactive transactions (`BEGIN`/`COMMIT`/`ROLLBACK`) over HTTP. | Document `transaction()` in `TigerGraphStore` as a **buffered/atomic-batch context** for pure upserts (flushed on clean exit) or auto-commit fallback with explicit capability flag `AUTO_COMMIT = True` (consistent with embedded/HTTP graph backends). `lock_node()` is serialized client-side or best-effort no-op. |
 | **Query Languages** | **GSQL** (Turing-complete, MPP parallel accumulators, pre-installed parameterized queries via RESTPP) and embedded **openCypher** (`MATCH`/`WHERE`/`RETURN`). | Implement `GraphPrimitives` using **RESTPP upsert/vertex/edge APIs** + a small set of **installed GSQL queries** (and/or openCypher where verified on the target version). Avoid string-interpolating user data into queries. |
 | **RESTPP Limits** | Subject to request-body size limits and server/query timeouts (`REST-4000`). | Chunk batch writes (`upsert_nodes`, `create_edges`), paginate scans with `id_gt` / `limit` (default `1000`), and map timeouts to `TransientError` / `query_failed`. |
-| **Native Vector Search (TigerVector)** | Decoupled embedding segments with HNSW indexes (Cosine, L2, IP), up to 4,096 dims in CE and 32,768 in Enterprise, usable via `vectorSearch()` in GSQL `ACCUM` blocks. | Keep **core retrieval vector-free** (matching SelfGraph). Offer an **optional TigerVector seeding adapter** (`seeds="tigervector"`) as a Phase 3 TigerGraph-native enhancement. |
+| **Native Vector Search (TigerVector)** | Decoupled embedding segments with HNSW indexes (Cosine, L2, IP), up to 4,096 dims in CE and 32,768 in Enterprise, usable via `vectorSearch()` in GSQL `ACCUM` blocks. | Keep **core retrieval vector-free**. Offer an **optional TigerVector seeding adapter** (`seeds="tigervector"`) as a Phase 3 TigerGraph-native enhancement. |
 
 ---
 
 ## 3. Architecture Overview
 
-### Core Invariant (Inherited from SelfGraph)
+### Core Invariant
 **The SDK owns all business logic.** Merge, bitemporal versioning, deterministic ID derivation, validation, contradiction handling, entity resolution, ontology matching, and retrieval ranking live in the SDK (`_ops.py` and resource classes).
 
 The store (`TigerGraphStore`) implements **only** the `GraphStore` / `GraphPrimitives` interface—translating graph primitives into TigerGraph RESTPP/GSQL/openCypher calls without leaking dialect into `_ops.py`.
@@ -162,7 +162,7 @@ Results always report which tier actually executed (`tiers` field on `InsertResu
 - **`graph_diff(since, until, entity=..., timeline=..., limit=...)`**: Shows what changed in a time window.
 
 ### 4.8 Code Graphs & Folder Sync
-- **`index_code` / `code_impact` / `code_unused` / `code_endpoints`**: Optional `code` extra using `tree-sitter` (18 languages matching SelfGraph's `pyproject.toml`), with optional SCIP index ingestion and `at_commit` git SHA queries.
+- **`index_code` / `code_impact` / `code_unused` / `code_endpoints`**: Optional `code` extra using `tree-sitter` (18 languages), with optional SCIP index ingestion and `at_commit` git SHA queries.
 - **`sync_folder`**: Incremental directory sync with `globs` (default `**/*.md`, `**/*.txt`), `remove_missing`, and `dry_run`.
 
 ### 4.9 Typed Resources & Maintenance
@@ -176,15 +176,15 @@ Results always report which tier actually executed (`tiers` field on `InsertResu
 
 ### 4.10 Surfaces: SDK, CLI, MCP
 - **Python SDK**: `TigerMem` async client (plus optional `SyncTigerMem` wrapper), `TigerGraphStore`, typed resources.
-- **CLI (`tigermem`)**: Mirrors SelfGraph CLI commands (`init`/`install`, `analyze`, `insert`, `retrieve`, `search`, `diff`, `entity`, `relation`, `maintenance`, `doctor`, `mcp`).
-- **MCP Server (`tigermem[mcp]`)**: Exposes the SelfGraph MCP tool catalog (`retrieve`, `search`, `insert_text`, `insert_facts`, `check_answerable`, `check_citations`, `graph_diff`, `neighbors`, CRUD tools, `maintenance_*`, `sync_folder`, `index_code`, `code_impact`, `code_unused`, `code_endpoints`, `run_cypher` read-only), returning structured `ToolError` (`error`, `error_type`, `code`, `field`, `hint`, `retryable`, `tool`) and typed output schemas.
+- **CLI (`tigermem`)**: Provides commands (`init`/`install`, `analyze`, `insert`, `retrieve`, `search`, `diff`, `entity`, `relation`, `maintenance`, `doctor`, `mcp`).
+- **MCP Server (`tigermem[mcp]`)**: Exposes the TigerMem MCP tool catalog (`retrieve`, `search`, `insert_text`, `insert_facts`, `check_answerable`, `check_citations`, `graph_diff`, `neighbors`, CRUD tools, `maintenance_*`, `sync_folder`, `index_code`, `code_impact`, `code_unused`, `code_endpoints`, `run_cypher` read-only), returning structured `ToolError` (`error`, `error_type`, `code`, `field`, `hint`, `retryable`, `tool`) and typed output schemas.
 
 ---
 
 ## 5. TigerGraph Store Design (`TigerGraphStore`)
 
 ### 5.1 Required `GraphPrimitives` & `GraphStore` Contract
-Must implement every method defined in `selfgraph/protocols.py`:
+Must implement every method defined in `src/tigermem/protocols.py`:
 - **Lifecycle:** `initialize()`, `transaction()`, `close()` (after close, every call raises `StoreError(code="store_closed")`; second `close()` is a no-op).
 - **Nodes:** `get_node`, `node_exists`, `lock_node`, `upsert_node`, `upsert_nodes`, `remove_node_label`, `match_nodes`, `count_nodes_in_ns`, `count_nodes_by_ns`, `delete_node`, `delete_nodes`, `delete_nodes_by`.
 - **Edges:** `create_edge`, `create_edges`, `get_current_edge`, `list_edge_versions`, `update_current_edge`, `delete_edges`, `match_edges`, `count_edges_by_ns`, `child_nodes`, `delete_edges_touching_by_type`.
@@ -237,7 +237,7 @@ Installed once during `initialize()` (only when missing / version bumped) for hi
 
 ## 6. Non-Functional Requirements
 
-1. **Error Model:** Every failure raises a coded exception (`ValidationError`, `NotFoundError`, `ConflictError`, `ExtractionError`, `StoreError`, `TransientError`, etc.) with `code`, optional `field`, `hint`, and `retryable`—matching SelfGraph's `ErrorCode` and `HINTS` vocabulary.
+1. **Error Model:** Every failure raises a coded exception (`ValidationError`, `NotFoundError`, `ConflictError`, `ExtractionError`, `StoreError`, `TransientError`, etc.) with `code`, optional `field`, `hint`, and `retryable`—defined in TigerMem's `ErrorCode` and `HINTS` vocabulary.
 2. **Security:**
    - Never include passwords, bearer tokens, secrets, or credentialed URIs in errors, hints, logs, or chained exceptions.
    - Read-only guard on `run_cypher` MCP tool (`read_only_query`).
@@ -247,7 +247,7 @@ Installed once during `initialize()` (only when missing / version bumped) for hi
    - Fast unit tests using an in-memory/SQLite test store (no Docker required).
    - Shared `store_contract` test suite run against both the test store and a real **TigerGraph Community Edition Docker** instance.
    - LLM/Embedder tiers tested exclusively with deterministic fake clients (never real paid API calls in CI).
-   - Drive async tests with `asyncio.run(...)` (no `pytest-asyncio` dependency, matching SelfGraph).
+   - Drive async tests with `asyncio.run(...)` (no `pytest-asyncio` dependency).
 5. **Commit Discipline:** Every meaningful change in this repo is committed and pushed to GitHub with short, clear, one-line commit messages.
 
 ---
@@ -260,7 +260,7 @@ Installed once during `initialize()` (only when missing / version bumped) for hi
 - `TigerGraphStore` implementing `GraphStore` / `GraphPrimitives` against `TMNode`/`TMEdge` + `SQLiteStore` for fast local/unit testing.
 - `store_contract` test suite passing on SQLite and verified against TigerGraph 4.x schema/RESTPP.
 
-### Phase 2 — SelfGraph Core Parity
+### Phase 2 — Core Engine Parity
 - `_ops.py`, typed resource classes (`entities`, `relations`, `preferences`, `decisions`, `sources`, `maintenance`).
 - `schema.py` (TBox, validation modes, aliases/synonyms, versioning).
 - `extraction/` (`chunking`, `regex`, `spacy`, `llm`), `resolution.py`, `contradiction.py`.
@@ -284,7 +284,7 @@ Installed once during `initialize()` (only when missing / version bumped) for hi
 | **GitHub Repository** | Public — `https://github.com/Srizdebnath/tigermem` |
 | **SDK Scope (Day 1)** | Both **Python** (`src/tigermem/`) and **TypeScript** (`typescript/src/`) with conformance tests |
 | **TigerGraph Target** | **TigerGraph Savanna Cloud** (primary) + SQLite store for offline unit tests |
-| **Implementation** | Clean-room **from scratch** (reference `selfgraph` design only, no copied source) |
+| **Implementation** | Clean-room **from scratch** (original TigerMem codebase) |
 | **Schema Strategy** | Fixed generic **`TMNode` / `TMEdge`** with `DISCRIMINATOR (edge_key STRING)` & JSON `doc` payload; optional typed-schema projection exporter in Phase 3 |
 | **Vector Strategy** | Core stays **vector-free**; optional **TigerVector HNSW** seeding tier in Phase 3 |
 

@@ -183,7 +183,7 @@ tigermem/
 ## Non-Negotiable Engineering Rules
 
 1. **Real code from day 0:** Zero fake/mock/placeholder implementations, zero `TODO` stubs returning hardcoded data, zero dead code. (Test suites may use deterministic fake `LLMClient`/`Embedder` objects for testing LLM/embedder tiers without paid API calls.)
-2. **Clean-room from scratch:** Write original TigerMem code; do not copy source files from `../selfgraph`.
+2. **Clean-room from scratch:** Write original TigerMem code following `srs.md` and the canonical architecture.
 3. **Strict file ownership:** Only create/edit files assigned to your phase. Never edit `todo.md` (owned exclusively by the Todo Tracker agent).
 4. **Tests for everything:** Every module ships with real, runnable unit tests (and integration/contract tests where applicable). Run your tests before pushing.
 5. **Commit & push discipline:** Commit every logical unit with short one-line conventional commit messages and push to `origin/<your-branch>`. Never force-push `main`.

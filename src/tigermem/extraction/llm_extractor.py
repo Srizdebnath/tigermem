@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 import re
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -254,6 +255,8 @@ def _clamp_confidence(value: Any, default: float = 0.8) -> float:
     try:
         num = float(value)
     except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
         return default
     return max(0.0, min(1.0, num))
 

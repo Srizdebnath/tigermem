@@ -11,7 +11,6 @@ TermKind = Literal["entity_type", "relation_type", "entity"]
 MatchKind = Literal["canonical", "alias", "synonym"]
 
 _SEP_RE = re.compile(r"[\s_\-/]+")
-_NON_TOKEN_RE = re.compile(r"[^\w+#.]+", re.UNICODE)
 _TOKEN_RE = re.compile(r"\.[A-Za-z0-9_]+|[A-Za-z0-9_][A-Za-z0-9_+#.-]*", re.UNICODE)
 
 

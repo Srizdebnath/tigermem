@@ -125,17 +125,22 @@ def _decode_tg_node(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _split_tg_pk(pk: str) -> tuple[str, str, str]:
+    if "\x1f" in pk:
+        return parse_node_pk(pk)
+    parts = pk.split(",", 2)
+    if len(parts) == 3:
+        return parts[0], parts[1], parts[2]
+    return "", "", pk
+
+
 def _decode_tg_edge(item: dict[str, Any]) -> dict[str, Any]:
     attrs = item.get("attributes", item)
     ek = str(attrs.get("edge_key") or item.get("discriminator") or "")
     from_pk = str(item.get("from_id") or "")
     to_pk = str(item.get("to_id") or "")
-    from_ns, from_label_pk, from_id = ("", "", "")
-    to_label_pk, to_id = ("", "")
-    if from_pk and "\x1f" in from_pk:
-        from_ns, from_label_pk, from_id = parse_node_pk(from_pk)
-    if to_pk and "\x1f" in to_pk:
-        _, to_label_pk, to_id = parse_node_pk(to_pk)
+    from_ns, from_label_pk, from_id = _split_tg_pk(from_pk) if from_pk else ("", "", "")
+    _, to_label_pk, to_id = _split_tg_pk(to_pk) if to_pk else ("", "", "")
     ns = str(attrs.get("ns") or from_ns)
     from_label = str(attrs.get("from_label") or from_label_pk)
     to_label = str(attrs.get("to_label") or to_label_pk)
@@ -231,16 +236,27 @@ class TigerGraphStore:
         vertices: dict[str, dict[str, Any]],
         edges: list[tuple[str, str, dict[str, Any]]],
     ) -> None:
-        payload: dict[str, Any] = {}
+        if not vertices and not edges:
+            return
+        batches: list[dict[str, dict[str, dict[str, dict[str, Any]]]]] = []
+        for from_pk, to_pk, attrs in edges:
+            placed = False
+            for edge_map in batches:
+                targets = edge_map.get(from_pk, {}).get("TMEdge", {}).get("TMNode", {})
+                if to_pk not in targets:
+                    edge_map.setdefault(from_pk, {}).setdefault("TMEdge", {}).setdefault("TMNode", {})[to_pk] = attrs
+                    placed = True
+                    break
+            if not placed:
+                batches.append({from_pk: {"TMEdge": {"TMNode": {to_pk: attrs}}}})
         if vertices:
-            payload["vertices"] = {"TMNode": vertices}
-        if edges:
-            edge_map: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
-            for from_pk, to_pk, attrs in edges:
-                edge_map.setdefault(from_pk, {}).setdefault("TMEdge", {}).setdefault("TMNode", {})[to_pk] = attrs
-            payload["edges"] = {"TMNode": edge_map}
-        if payload:
+            payload: dict[str, Any] = {"vertices": {"TMNode": vertices}}
+            if batches:
+                payload["edges"] = {"TMNode": batches[0]}
+                batches = batches[1:]
             self._http.upsert_graph(payload, atomic=True, ack="all")
+        for edge_map in batches:
+            self._http.upsert_graph({"edges": {"TMNode": edge_map}}, atomic=True, ack="all")
 
     async def initialize(self) -> None:
         self._ensure_open()
@@ -651,8 +667,8 @@ class TigerGraphStore:
             "to_id": to_id or "",
             "current_only": bool(current_only),
             "id_gt": id_gt or "",
-            "skip_n": max(0, int(skip)),
-            "limit_n": max(1, int(limit)),
+            "skip_n": 0,
+            "limit_n": max(1, int(skip) + int(limit) + (1000 if where else 0)),
         }
         resp = await asyncio.to_thread(self._http.run_query, "tm_match_edges", params)
         raw_edges = _extract_result_list(resp, "edges")

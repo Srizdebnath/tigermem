@@ -110,7 +110,6 @@ class SQLiteStore:
         self._lock = threading.RLock()
         self._tx_depth = 0
         self._closed = False
-        self._initialized = False
 
     def _ensure_open(self) -> None:
         if self._closed:

@@ -202,9 +202,9 @@ class GraphStoreInsertBackend implements InsertBackend {
 				source_version_id: sourceVersionId,
 				index: idx,
 				text: chunk.text,
-				start_char: (chunk as unknown as Record<string, unknown>).startOffset ?? chunk.startChar ?? 0,
-				end_char: (chunk as unknown as Record<string, unknown>).endOffset ?? chunk.endChar ?? 0,
-				heading_path: Array.isArray(chunk.headingPath) ? [...chunk.headingPath] : [],
+				start_char: chunk.startOffset ?? 0,
+				end_char: chunk.endOffset ?? 0,
+				heading_path: chunk.section ? [chunk.section] : [],
 				created_at: now,
 				updated_at: now,
 			});
@@ -375,7 +375,7 @@ export class TigerMem {
 		const safeQuery = assertReadOnlyCypher(query);
 		const maxRows = opts.maxRows ?? 1000;
 		const rows = await this.store.runCypher(safeQuery, params, {
-			timeout: opts.timeout ?? 30,
+			timeoutMs: Math.round((opts.timeout ?? 30) * 1000),
 			maxRows,
 		});
 		return rows.slice(0, maxRows);
@@ -383,11 +383,11 @@ export class TigerMem {
 
 	async retrieve(query: string, opts: RetrieveOptions = {}): Promise<RetrievalResult> {
 		return retrieveFn(this.store as never, this.ns, query, {
+			...opts,
 			seeds: (opts.seeds ?? this._tiers.seeds ?? "synonyms") as RetrieveOptions["seeds"],
 			traversal: (opts.traversal ?? this._tiers.traversal ?? "bfs") as RetrieveOptions["traversal"],
 			rerank: (opts.rerank ?? this._tiers.rerank ?? "off") as RetrieveOptions["rerank"],
 			schema: opts.schema ?? (this._schema as RetrieveOptions["schema"]),
-			...opts,
 		});
 	}
 

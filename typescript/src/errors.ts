@@ -460,7 +460,6 @@ const SCHEME_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
 const AT_SIGNS = ["@", "\uff20", "\ufe6b"] as const;
 const URL_RE = /(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'<>]+/g;
 const PARAM_RE = /[?&#;]([^?&#;=\s'"]*)=/g;
-const PARAM_VALUE_RE = /^(?:[^&#\s"']|'(?=[^&#\s"]))+$/;
 const SECRET_NAME_RE = /(?:key|token|secret|password|passwd|pwd|signature|sig|auth|credential)s?$/;
 const BEARER_RE = /\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 const ENV_SECRET_RE =

@@ -33,7 +33,8 @@ _PAUSED_WORKGROUP_MARKERS = (
 )
 
 _SECRET_PATTERNS = (
-    re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/=]+", re.IGNORECASE),
+    re.compile(r"((?:Bearer|Basic)\s+)[A-Za-z0-9\-._~+/=]+", re.IGNORECASE),
+    re.compile(r"(X-Api-Key\s*:\s*)[A-Za-z0-9\-._~+/=]+", re.IGNORECASE),
     re.compile(r"((?:token|secret|password|apikey|api_key)\s*[=:]\s*)['\"]?[A-Za-z0-9\-._~+/=]+['\"]?", re.IGNORECASE),
 )
 
