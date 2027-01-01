@@ -1,9 +1,11 @@
 # TigerMem — Software Requirements Specification (SRS)
 
 **Version:** 0.1.0-draft  
-**Status:** Draft (for review)  
-**Reference Architecture:** [`hydra-db/selfgraph`](https://github.com/hydra-db/selfgraph) (cloned alongside at `../selfgraph`)  
-**Target Graph Engine:** TigerGraph (Community Edition Docker 4.x & TigerGraph Savanna Cloud)
+**Status:** Approved Baseline v1.0  
+**Repository:** `https://github.com/Srizdebnath/tigermem` (Public)  
+**Implementation Approach:** Clean-room from scratch (referencing `hydra-db/selfgraph` architecture & contract only)  
+**SDKs (Day 1):** Python 3.10+ (`tigermem`) **and** TypeScript / Node 20+ (`@tigermem/sdk`) with byte-for-byte conformance tests  
+**Target Graph Engine:** TigerGraph **Savanna Cloud** (primary) + local SQLite/in-memory store for offline unit tests
 
 ---
 
@@ -33,7 +35,7 @@ This section captures verified TigerGraph architectural properties and their dir
 
 | TigerGraph Capability / Constraint | Verified Behavior (TigerGraph 4.x) | Design Impact on TigerMem |
 |---|---|---|
-| **Deployment Targets** | **Community Edition (Docker)**: single-server container (`tigergraph/community:latest`), port `14240` (NGINX proxy), scale caps, no HA. **Savanna (Cloud)**: managed, separated storage/compute, port `443`, control-plane API `https://api.tgcloud.io`. | Support both via one connection config (`TIGERMEM_TG_HOST`, `TIGERMEM_TG_GRAPH`, `TIGERMEM_TG_TOKEN`, optional `TIGERMEM_TG_SECRET` / port / SSL). Never log or echo tokens/secrets. |
+| **Deployment Targets** | **TigerGraph Savanna Cloud** (primary): fully managed, separated storage and compute, workgroups/workspaces, pause/resume compute, port `443` HTTPS, control-plane API `https://api.tgcloud.io`, unified 4.x data-plane RESTPP endpoints. Local SQLite/in-memory store used strictly for offline unit tests. | Configure via `TIGERMEM_TG_HOST` (HTTPS Savanna endpoint), `TIGERMEM_TG_GRAPH`, `TIGERMEM_TG_TOKEN` (or `TIGERMEM_TG_SECRET` for token exchange), optional `TIGERMEM_TG_PORT` (default `443`). Handle Savanna cold-start/paused-workgroup responses cleanly as `store_not_started` / `TransientError`. Never log or echo tokens/secrets. |
 | **Authentication** | Token-based auth prioritized over raw user/password; `pyTigerGraph` supports `getToken()` and unified 4.x RESTPP endpoints. | Support explicit bearer token or secret-to-token exchange in the store; fail with coded `store_auth_failed`. |
 | **Schema Evolution** | DDL runs as **Schema Change Jobs** managed by Dynamic Schema Change (DSC). Active loading jobs block/delay schema updates; frequent ad-hoc DDL causes contention. | **Critical:** Do **not** run `ALTER GRAPH` on every new entity/relation type discovered by an LLM. Use a **fixed generic TigerGraph schema** (`TMNode` vertex + `TMEdge` edge with JSON payload + indexed scalar keys), mirroring SelfGraph's Kùzu/SQLite approach, with an optional future typed-projection export. |
 | **Vertex & Edge Identity** | Vertices have a typed `PRIMARY_ID` (string). Directed/undirected edges between two vertex types require a discriminator (`DISCRIMINATOR(...)`) to store multiple parallel edges (e.g., multiple revisions of the same relation). | Encode `ns` + record `id` in composite keys (e.g., `TMNode` primary id `"{ns}\x1f{id}"`, or separate `ns` attribute + hash key). For versioned edges, use `revision` (or `id#revision`) as the edge **discriminator** so every historical version of a relation coexists natively without overwriting. |
@@ -53,36 +55,36 @@ The store (`TigerGraphStore`) implements **only** the `GraphStore` / `GraphPrimi
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
-│  Surfaces:  Python SDK  |  CLI (tigermem)  |  MCP Server        │
-│             (optional TS SDK in later phase)                    │
+│  Surfaces:  Python SDK  |  TypeScript SDK  |  CLI  |  MCP       │
+│  (Byte-for-byte parity enforced via conformance test pair)      │
 └──────────────────────────────┬──────────────────────────────────┘
                                ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│  Runtime & Config (runtime.py, GraphSettings, TIGERMEM_*)       │
+│  Runtime & Config (runtime.py / runtime.ts, TIGERMEM_*)         │
 └──────────────────────────────┬──────────────────────────────────┘
                                ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│  Core SDK Logic (backend-agnostic)                              │
-│  • ids.py        (deterministic canonical IDs, blake2b hashes)  │
-│  • models.py     (pydantic v2 domain & I/O models)              │
-│  • tiers.py      (light / balanced / max ladders & ceilings)    │
-│  • schema.py     (optional TBox, aliases, synonyms, modes)      │
-│  • _ops.py       (CRUD, versioning, merge, source diff)         │
-│  • extraction/   (chunking, regex, spacy, llm/instructor)       │
-│  • resolution.py (exact, default, fuzzy, llm + merge/unmerge)   │
-│  • contradiction.py (off, warn, supersede, llm judge)           │
-│  • retrieval.py  (BM25/synonym/embed seeds, BFS/DFS/PPR,        │
-│                   rerank, budget_tokens, as_of/known_at)        │
-│  • citations.py  (check_citations, check_answerable)            │
-│  • code/         (tree-sitter 18 langs, impact, unused, SCIP)   │
-│  • sync.py       (folder sync, globs, remove_missing)           │
-│  • errors.py     (coded exceptions + agent-friendly hints)      │
+│  Core SDK Logic (clean-room, backend-agnostic, Py + TS parity)  │
+│  • ids          (deterministic canonical IDs, blake2b hashes)   │
+│  • models       (pydantic v2 / zod domain & I/O models)         │
+│  • tiers        (light / balanced / max ladders & ceilings)     │
+│  • schema       (optional TBox, aliases, synonyms, modes)       │
+│  • ops          (CRUD, versioning, merge, source diff)          │
+│  • extraction   (chunking, regex, spacy[py], llm)               │
+│  • resolution   (exact, default, fuzzy, llm + merge/unmerge)    │
+│  • contradiction (off, warn, supersede, llm judge)              │
+│  • retrieval    (BM25/synonym/embed seeds, BFS/DFS/PPR,         │
+│                  rerank, budget_tokens, as_of/known_at)         │
+│  • citations    (check_citations, check_answerable)             │
+│  • code         (tree-sitter 18 langs, impact, unused, SCIP)    │
+│  • sync         (folder sync, globs, remove_missing)            │
+│  • errors       (coded exceptions + agent-friendly hints)       │
 └──────────────────────────────┬──────────────────────────────────┘
                                ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│  GraphStore Protocol (protocols.py)                             │
-│  • TigerGraphStore (primary — RESTPP + GSQL/openCypher)         │
-│  • In-memory / SQLite test store (fast unit tests without Docker)│
+│  GraphStore Protocol (protocols.py / protocols.ts)              │
+│  • TigerGraphStore (primary — Savanna Cloud RESTPP/GSQL/Cypher) │
+│  • SQLiteStore     (offline unit tests & fast CI)               │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -188,8 +190,15 @@ Must implement every method defined in `selfgraph/protocols.py`:
 - **Edges:** `create_edge`, `create_edges`, `get_current_edge`, `list_edge_versions`, `update_current_edge`, `delete_edges`, `match_edges`, `count_edges_by_ns`, `child_nodes`, `delete_edges_touching_by_type`.
 - **Counters & Raw Query:** `count_edge_versions_in_ns`, `run_cypher` (delegated to TigerGraph's embedded openCypher endpoint with read-only guard, timeout, and row cap).
 
-### 5.2 Proposed Fixed TigerGraph Schema (GSQL)
-To avoid Dynamic Schema Change overhead on dynamic entity/relation types:
+### 5.2 Chosen Schema Strategy: Fixed Generic `TMNode` / `TMEdge` + Optional Typed Projection
+**Decision:** TigerMem uses a **fixed generic TigerGraph schema** (`TMNode` vertex + `TMEdge` directed edge with `edge_key` discriminator and JSON `doc` payload) as the single source of truth.
+
+**Why this beats dynamic typed vertices/edges on Savanna Cloud:**
+1. **Zero DDL churn:** LLM extraction can emit arbitrary entity and relation types without triggering Schema Change Jobs or Dynamic Schema Change contention.
+2. **Native bitemporal history:** `DISCRIMINATOR (edge_key STRING)` stores every revision of a relation side by side without overwriting history.
+3. **Multi-tenant namespace isolation:** One Savanna Cloud graph hosts any number of isolated project namespaces (`ns`) cleanly.
+4. **Identical wire format across Python & TS:** Both SDKs read/write the exact same JSON `doc` encoding, guaranteeing byte-for-byte conformance.
+5. **Opt-in GraphStudio ergonomics:** A later `export-typed-schema` command projects the current ontology into native typed TigerGraph vertices/edges for BI exploration without complicating core writes.
 
 ```gsql
 CREATE VERTEX TMNode (
@@ -214,8 +223,6 @@ CREATE DIRECTED EDGE TMEdge (
   doc STRING                  // Full JSON document of properties
 )
 ```
-
-*(Optionally, a Phase 3 command `tigermem export-typed-schema` can project the current ontology into native typed TigerGraph vertices/edges for BI/GraphStudio exploration, while keeping `TMNode`/`TMEdge` as the source of truth.)*
 
 ### 5.3 Installed GSQL Helper Queries
 Installed once during `initialize()` (only when missing / version bumped) for high-throughput primitive execution:
@@ -270,11 +277,15 @@ Installed once during `initialize()` (only when missing / version bumped) for hi
 
 ---
 
-## 8. Open Questions (For Alignment)
+## 8. Locked Decisions
 
-1. **GitHub Remote Visibility:** Should the new GitHub repo `Srizdebnath/tigermem` be **public** or **private**?
-2. **Primary SDK Scope:** Start with **Python only** (with TypeScript as Phase 3), or mirror both from day one?
-3. **TigerGraph Instance:** Do you have a TigerGraph instance ready (local Docker Community Edition or Savanna Cloud) to run integration tests against, or should we build against the `store_contract` with SQLite first and add a `docker-compose.yml` for TigerGraph CE?
-4. **TigerVector:** Do you want native **TigerVector HNSW** planned as an optional seeding tier (keeping core vector-free like SelfGraph), or strict no-vector-store always?
-5. **Schema Strategy:** Confirm starting with the **fixed generic `TMNode`/`TMEdge` + JSON doc** schema (avoids DSC churn & handles arbitrary LLM-extracted types) with an optional typed-schema exporter later?
-6. **Relation to `selfgraph`:** Should we copy/adapt core backend-agnostic modules directly from `../selfgraph` (preserving Apache-2.0 attribution) so we reach parity fast, or write from scratch following the same API contract?
+| Decision | Choice |
+|---|---|
+| **GitHub Repository** | Public — `https://github.com/Srizdebnath/tigermem` |
+| **SDK Scope (Day 1)** | Both **Python** (`src/tigermem/`) and **TypeScript** (`typescript/src/`) with conformance tests |
+| **TigerGraph Target** | **TigerGraph Savanna Cloud** (primary) + SQLite store for offline unit tests |
+| **Implementation** | Clean-room **from scratch** (reference `selfgraph` design only, no copied source) |
+| **Schema Strategy** | Fixed generic **`TMNode` / `TMEdge`** with `DISCRIMINATOR (edge_key STRING)` & JSON `doc` payload; optional typed-schema projection exporter in Phase 3 |
+| **Vector Strategy** | Core stays **vector-free**; optional **TigerVector HNSW** seeding tier in Phase 3 |
+
+For the full actionable breakdown of tasks and subtasks, see [`todo.md`](./todo.md).
