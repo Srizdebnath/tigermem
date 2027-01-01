@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { exportTypedSchema } from "./exportTgSchema.js";
 import type { TBoxOntology } from "./exportTgSchema.js";
 import { runStdioServer } from "./mcp.js";
@@ -134,10 +135,14 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   const { flags, positionals } = parseArgv(argv);
   const command = positionals[0];
   if (!command || flags.help) {
-    process.stdout.write(
-      "Usage: tigermem [--store sqlite|tigergraph] [--namespace ns] <doctor|init|install|export-typed-schema|mcp> [options]\n",
-    );
-    return command ? 0 : 1;
+    const usage =
+      "Usage: tigermem [--store sqlite|tigergraph] [--namespace ns] <doctor|init|install|export-typed-schema|mcp> [options]\n";
+    if (!command && !flags.help) {
+      process.stderr.write(usage);
+      return 2;
+    }
+    process.stdout.write(usage);
+    return 0;
   }
 
   let settings: GraphSettings;
@@ -320,7 +325,19 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   return 1;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) {
+    return false;
+  }
+  try {
+    return import.meta.url === pathToFileURL(fs.realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   main().then((code) => {
     process.exitCode = code;
   });

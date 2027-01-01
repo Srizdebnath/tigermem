@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2027-01-01
+
+### Fixed
+- TypeScript CLI entrypoint now resolves its main-module guard through `realpath`, so `npx -p @tigermem/sdk tigermem` and other `.bin` symlink invocations execute instead of exiting silently. `tigermem --help` now exits 0 and a bare invocation prints usage to stderr with exit code 2, matching the Python CLI. Added a symlink-invocation regression test.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added

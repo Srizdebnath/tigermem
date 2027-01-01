@@ -59,7 +59,28 @@ jobs:
           python -m pip install --upgrade pip build
           python -m build
 
+      - name: Check whether Python release already exists on PyPI
+        id: pypi_exists
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+          version = os.environ["TAG"][1:]
+          try:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/tigermem/{version}/json", timeout=20) as resp:
+                  exists = resp.status == 200
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              exists = False
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"exists={'true' if exists else 'false'}\n")
+          print(f"PyPI tigermem {version} already published: {exists}")
+          PY
+
       - name: Publish to PyPI
+        if: steps.pypi_exists.outputs.exists != 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
 
   publish-typescript:
@@ -127,5 +148,21 @@ jobs:
       # Trusted publishing (OIDC): no NODE_AUTH_TOKEN / NPM_TOKEN is passed.
       # Auth comes from the job's id-token: write permission and the trusted
       # publisher configured on npmjs.com for this package and workflow file.
+      - name: Check whether TypeScript release already exists on npm
+        id: npm_exists
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#ts-v}"
+          if npm view "@tigermem/sdk@${VERSION}" version >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "@tigermem/sdk@${VERSION} already published"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "@tigermem/sdk@${VERSION} not published yet"
+          fi
+        shell: bash
+
       - name: Publish to npm
+        if: steps.npm_exists.outputs.exists != 'true'
         run: npm publish --access public --provenance
