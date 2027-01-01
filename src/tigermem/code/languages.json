@@ -1,0 +1,247 @@
+{
+  "version": "1.0",
+  "languages": [
+    {
+      "name": "python",
+      "tree_sitter_module": "tree_sitter_python",
+      "extensions": [".py", ".pyi"],
+      "test_patterns": ["test_*.py", "*_test.py", "tests/**"],
+      "node_types": {
+        "function": ["function_definition"],
+        "class": ["class_definition"],
+        "import": ["import_statement", "import_from_statement"],
+        "call": ["call"],
+        "identifier": ["identifier"]
+      },
+      "builtin_parser": "stdlib_ast"
+    },
+    {
+      "name": "typescript",
+      "tree_sitter_module": "tree_sitter_typescript",
+      "tree_sitter_attr": "language_typescript",
+      "extensions": [".ts", ".mts", ".cts"],
+      "test_patterns": ["*.test.ts", "*.spec.ts", "__tests__/**", "test/**"],
+      "node_types": {
+        "function": ["function_declaration", "method_definition", "arrow_function"],
+        "class": ["class_declaration", "interface_declaration", "type_alias_declaration", "enum_declaration"],
+        "import": ["import_statement"],
+        "call": ["call_expression"],
+        "construct": ["new_expression"],
+        "identifier": ["identifier", "type_identifier"]
+      }
+    },
+    {
+      "name": "tsx",
+      "tree_sitter_module": "tree_sitter_typescript",
+      "tree_sitter_attr": "language_tsx",
+      "extensions": [".tsx"],
+      "test_patterns": ["*.test.tsx", "*.spec.tsx", "__tests__/**"],
+      "node_types": {
+        "function": ["function_declaration", "method_definition", "arrow_function"],
+        "class": ["class_declaration", "interface_declaration", "type_alias_declaration"],
+        "import": ["import_statement"],
+        "call": ["call_expression"],
+        "construct": ["new_expression"],
+        "identifier": ["identifier", "type_identifier"]
+      }
+    },
+    {
+      "name": "javascript",
+      "tree_sitter_module": "tree_sitter_javascript",
+      "extensions": [".js", ".mjs", ".cjs", ".jsx"],
+      "test_patterns": ["*.test.js", "*.spec.js", "*.test.jsx", "*.spec.jsx", "__tests__/**", "test/**"],
+      "node_types": {
+        "function": ["function_declaration", "method_definition", "arrow_function"],
+        "class": ["class_declaration"],
+        "import": ["import_statement"],
+        "call": ["call_expression"],
+        "construct": ["new_expression"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "go",
+      "tree_sitter_module": "tree_sitter_go",
+      "extensions": [".go"],
+      "test_patterns": ["*_test.go"],
+      "node_types": {
+        "function": ["function_declaration", "method_declaration"],
+        "class": ["type_spec"],
+        "import": ["import_spec"],
+        "call": ["call_expression"],
+        "identifier": ["identifier", "field_identifier"]
+      }
+    },
+    {
+      "name": "rust",
+      "tree_sitter_module": "tree_sitter_rust",
+      "extensions": [".rs"],
+      "test_patterns": ["tests/**", "*_test.rs"],
+      "node_types": {
+        "function": ["function_item"],
+        "class": ["struct_item", "enum_item", "trait_item"],
+        "import": ["use_declaration"],
+        "call": ["call_expression"],
+        "identifier": ["identifier", "type_identifier"]
+      }
+    },
+    {
+      "name": "java",
+      "tree_sitter_module": "tree_sitter_java",
+      "extensions": [".java"],
+      "test_patterns": ["*Test.java", "*Tests.java", "src/test/**"],
+      "node_types": {
+        "function": ["method_declaration", "constructor_declaration"],
+        "class": ["class_declaration", "interface_declaration", "enum_declaration", "record_declaration"],
+        "import": ["import_declaration"],
+        "call": ["method_invocation"],
+        "construct": ["object_creation_expression"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "kotlin",
+      "tree_sitter_module": "tree_sitter_kotlin",
+      "extensions": [".kt", ".kts"],
+      "test_patterns": ["*Test.kt", "src/test/**"],
+      "node_types": {
+        "function": ["function_declaration"],
+        "class": ["class_declaration", "object_declaration"],
+        "import": ["import_header"],
+        "call": ["call_expression"],
+        "identifier": ["simple_identifier"]
+      }
+    },
+    {
+      "name": "scala",
+      "tree_sitter_module": "tree_sitter_scala",
+      "extensions": [".scala", ".sc"],
+      "test_patterns": ["*Suite.scala", "*Spec.scala", "*Test.scala", "src/test/**"],
+      "node_types": {
+        "function": ["function_definition"],
+        "class": ["class_definition", "object_definition", "trait_definition"],
+        "import": ["import_declaration"],
+        "call": ["call_expression"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "c",
+      "tree_sitter_module": "tree_sitter_c",
+      "extensions": [".c", ".h"],
+      "test_patterns": ["test_*.c", "*_test.c", "tests/**"],
+      "node_types": {
+        "function": ["function_definition"],
+        "class": ["struct_specifier", "enum_specifier"],
+        "import": ["preproc_include"],
+        "call": ["call_expression"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "cpp",
+      "tree_sitter_module": "tree_sitter_cpp",
+      "extensions": [".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"],
+      "test_patterns": ["test_*.cpp", "*_test.cpp", "tests/**"],
+      "node_types": {
+        "function": ["function_definition"],
+        "class": ["class_specifier", "struct_specifier", "enum_specifier"],
+        "import": ["preproc_include"],
+        "call": ["call_expression"],
+        "construct": ["new_expression"],
+        "identifier": ["identifier", "type_identifier"]
+      }
+    },
+    {
+      "name": "csharp",
+      "tree_sitter_module": "tree_sitter_c_sharp",
+      "extensions": [".cs"],
+      "test_patterns": ["*Tests.cs", "*Test.cs", "*.Tests/**"],
+      "node_types": {
+        "function": ["method_declaration", "constructor_declaration"],
+        "class": ["class_declaration", "interface_declaration", "struct_declaration", "record_declaration"],
+        "import": ["using_directive"],
+        "call": ["invocation_expression"],
+        "construct": ["object_creation_expression"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "ruby",
+      "tree_sitter_module": "tree_sitter_ruby",
+      "extensions": [".rb"],
+      "test_patterns": ["*_spec.rb", "*_test.rb", "spec/**", "test/**"],
+      "node_types": {
+        "function": ["method", "singleton_method"],
+        "class": ["class", "module"],
+        "import": ["call"],
+        "call": ["call"],
+        "identifier": ["identifier", "constant"]
+      }
+    },
+    {
+      "name": "php",
+      "tree_sitter_module": "tree_sitter_php",
+      "tree_sitter_attr": "language_php",
+      "extensions": [".php"],
+      "test_patterns": ["*Test.php", "tests/**"],
+      "node_types": {
+        "function": ["function_definition", "method_declaration"],
+        "class": ["class_declaration", "interface_declaration", "trait_declaration"],
+        "import": ["namespace_use_declaration"],
+        "call": ["function_call_expression", "member_call_expression"],
+        "construct": ["object_creation_expression"],
+        "identifier": ["name"]
+      }
+    },
+    {
+      "name": "swift",
+      "tree_sitter_module": "tree_sitter_swift",
+      "extensions": [".swift"],
+      "test_patterns": ["*Tests.swift", "Tests/**"],
+      "node_types": {
+        "function": ["function_declaration"],
+        "class": ["class_declaration", "protocol_declaration"],
+        "import": ["import_declaration"],
+        "call": ["call_expression"],
+        "identifier": ["simple_identifier"]
+      }
+    },
+    {
+      "name": "bash",
+      "tree_sitter_module": "tree_sitter_bash",
+      "extensions": [".sh", ".bash"],
+      "test_patterns": ["test_*.sh", "*.bats", "tests/**"],
+      "node_types": {
+        "function": ["function_definition"],
+        "import": ["command"],
+        "call": ["command"],
+        "identifier": ["word"]
+      }
+    },
+    {
+      "name": "lua",
+      "tree_sitter_module": "tree_sitter_lua",
+      "extensions": [".lua"],
+      "test_patterns": ["*_spec.lua", "*_test.lua", "spec/**"],
+      "node_types": {
+        "function": ["function_declaration"],
+        "call": ["function_call"],
+        "identifier": ["identifier"]
+      }
+    },
+    {
+      "name": "elixir",
+      "tree_sitter_module": "tree_sitter_elixir",
+      "extensions": [".ex", ".exs"],
+      "test_patterns": ["*_test.exs", "test/**"],
+      "node_types": {
+        "function": ["call"],
+        "class": ["call"],
+        "import": ["call"],
+        "call": ["call"],
+        "identifier": ["identifier", "alias"]
+      }
+    }
+  ]
+}
